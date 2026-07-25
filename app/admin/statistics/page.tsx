@@ -36,13 +36,17 @@ async function getStatisticsData() {
       db.match.count({ where: { status: "CONFIRMED" } }),
       db.report.count({ where: { status: "OPEN" } }),
       db.report.count({ where: { status: "RESOLVED" } }),
-      db.user.findMany({
+      db.user.groupBy({
+        by: ["city"],
         where: { city: { not: null } },
-        select: { city: true },
-        take: 100,
+        _count: { _all: true },
+        orderBy: { _count: { city: "desc" } },
+        take: 10,
       }),
-      db.event.findMany({
-        select: { type: true },
+      db.event.groupBy({
+        by: ["type"],
+        _count: { _all: true },
+        orderBy: { _count: { type: "desc" } },
       }),
       db.user.count({
         where: {
@@ -70,8 +74,8 @@ async function getStatisticsData() {
       confirmedMatches,
       openReports,
       resolvedReports,
-      cities,
-      events,
+      cities: cities as { city: string | null; _count: { _all: number } }[],
+      events: events as { type: string; _count: { _all: number } }[],
       newUsersWeek,
       newEventsWeek,
       unavailable: false,
@@ -88,8 +92,8 @@ async function getStatisticsData() {
       confirmedMatches: 0,
       openReports: 0,
       resolvedReports: 0,
-      cities: [],
-      events: [],
+      cities: [] as { city: string | null; _count: { _all: number } }[],
+      events: [] as { type: string; _count: { _all: number } }[],
       newUsersWeek: 0,
       newEventsWeek: 0,
       unavailable: true,
@@ -121,29 +125,12 @@ export default async function StatisticsPage() {
     unavailable,
   } = await getStatisticsData();
 
-  const cityDistribution = cities.reduce<DistributionItem[]>((acc, user) => {
-    const city = user.city || "未设置";
-    const existing = acc.find((item) => item.city === city);
-    if (existing) {
-      existing._count += 1;
-    } else {
-      acc.push({ city, _count: 1 });
-    }
-    return acc;
-  }, [])
-    .sort((a, b) => b._count - a._count)
-    .slice(0, 10);
+  const cityDistribution: DistributionItem[] = cities
+    .map((c) => ({ city: c.city || "未设置", _count: c._count._all }))
+    .sort((a, b) => b._count - a._count);
 
-  const eventTypeDistribution = events.reduce<DistributionItem[]>((acc, event) => {
-    const type = event.type || "未分类";
-    const existing = acc.find((item) => item.type === type);
-    if (existing) {
-      existing._count += 1;
-    } else {
-      acc.push({ type, _count: 1 });
-    }
-    return acc;
-  }, [])
+  const eventTypeDistribution: DistributionItem[] = events
+    .map((e) => ({ type: e.type || "未分类", _count: e._count._all }))
     .sort((a, b) => b._count - a._count);
 
   return (

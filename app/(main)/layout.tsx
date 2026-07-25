@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/get-current-user";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -13,10 +13,7 @@ async function Navbar() {
     redirect("/login");
   }
 
-  const user = await db.user.findUnique({
-    where: { id: session.user?.id },
-    select: { isOnboarded: true },
-  });
+  const user = await getCurrentUser();
 
   if (user && !user.isOnboarded) {
     redirect("/onboarding");

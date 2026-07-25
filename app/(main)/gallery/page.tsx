@@ -1,5 +1,3 @@
-"use client";
-
 import Image from "next/image";
 import { Card } from "@/components/ui/card";
 
@@ -49,7 +47,7 @@ export default function GalleryPage() {
                 alt={image.alt}
                 fill
                 className="object-cover"
-                priority={index < 2}
+                preload={index < 2}
               />
             </div>
             <div className="p-6">

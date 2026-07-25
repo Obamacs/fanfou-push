@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { ImageUpload } from "@/components/ui/ImageUpload";
 import { signOutAction } from "@/app/actions/auth";
 import Link from "next/link";
+import Image from "next/image";
 import { LogOut, Pencil, Sparkles, Check, Copy, Share2, Users, Ticket, Calendar, Gift, Wallet } from "lucide-react";
 
 interface UserProfile {
@@ -259,9 +260,9 @@ export default function ProfilePage() {
                 type="avatar"
               />
             ) : (
-              <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#ff2442] to-[#ff7a59] text-2xl font-bold text-white shadow-[0_18px_40px_rgba(255,36,66,0.18)]">
+              <div className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#ff2442] to-[#ff7a59] text-2xl font-bold text-white shadow-[0_18px_40px_rgba(255,36,66,0.18)]">
                 {profile.avatarUrl ? (
-                  <img src={profile.avatarUrl} alt="头像" className="w-full h-full object-cover" />
+                  <Image src={profile.avatarUrl} alt="头像" fill sizes="96px" className="object-cover" />
                 ) : (
                   profile.email?.[0]?.toUpperCase() || "U"
                 )}

@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -31,42 +32,56 @@ export async function GET(req: NextRequest) {
       ])
     );
 
-    // 2. Query details for each partner concurrently with O(1) specific queries
-    const result = await Promise.all(
-      partnerIds.map(async (partnerId) => {
-        const [partner, lastMsg, unreadCount] = await Promise.all([
-          db.user.findUnique({
-            where: { id: partnerId },
-            select: { id: true, name: true, avatarUrl: true },
-          }),
-          db.directMessage.findFirst({
-            where: {
-              OR: [
-                { senderId: userId, receiverId: partnerId },
-                { senderId: partnerId, receiverId: userId },
-              ],
-            },
-            orderBy: { createdAt: "desc" },
-          }),
-          db.directMessage.count({
-            where: {
-              senderId: partnerId,
-              receiverId: userId,
-              isRead: false,
-            },
-          }),
-        ]);
+    if (partnerIds.length === 0) {
+      return NextResponse.json({ conversations: [] });
+    }
 
-        return {
-          partnerId,
-          partnerName: partner?.name || "未知用户",
-          partnerAvatar: partner?.avatarUrl || null,
-          lastMessage: lastMsg?.content || "",
-          lastMessageTime: lastMsg?.createdAt || new Date(),
-          unreadCount,
-        };
-      })
-    );
+    // 2. Batch-fetch partner profiles, unread counts (grouped), and the last
+    // message per partner — 3 queries total instead of 3 per partner.
+    const [partners, unreadGroups, lastMessages] = await Promise.all([
+      db.user.findMany({
+        where: { id: { in: partnerIds } },
+        select: { id: true, name: true, avatarUrl: true },
+      }),
+      db.directMessage.groupBy({
+        by: ["senderId"],
+        where: { senderId: { in: partnerIds }, receiverId: userId, isRead: false },
+        _count: { _all: true },
+      }),
+      db.$queryRaw<{ partnerId: string; content: string; createdAt: Date }[]>(
+        Prisma.sql`
+          SELECT DISTINCT ON (partner_id) partner_id AS "partnerId", content, "createdAt"
+          FROM (
+            SELECT
+              CASE WHEN "senderId" = ${userId} THEN "receiverId" ELSE "senderId" END AS partner_id,
+              content,
+              "createdAt"
+            FROM "DirectMessage"
+            WHERE ("senderId" = ${userId} AND "receiverId" IN (${Prisma.join(partnerIds)}))
+               OR ("receiverId" = ${userId} AND "senderId" IN (${Prisma.join(partnerIds)}))
+          ) sub
+          ORDER BY partner_id, "createdAt" DESC
+        `
+      ),
+    ]);
+
+    const partnerById = new Map(partners.map((p) => [p.id, p]));
+    const unreadByPartner = new Map(unreadGroups.map((g) => [g.senderId, g._count._all]));
+    const lastMessageByPartner = new Map(lastMessages.map((m) => [m.partnerId, m]));
+
+    const result = partnerIds.map((partnerId) => {
+      const partner = partnerById.get(partnerId);
+      const lastMsg = lastMessageByPartner.get(partnerId);
+
+      return {
+        partnerId,
+        partnerName: partner?.name || "未知用户",
+        partnerAvatar: partner?.avatarUrl || null,
+        lastMessage: lastMsg?.content || "",
+        lastMessageTime: lastMsg?.createdAt || new Date(0),
+        unreadCount: unreadByPartner.get(partnerId) || 0,
+      };
+    });
 
     // 3. Sort by latest message time
     result.sort(

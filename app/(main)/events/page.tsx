@@ -31,6 +31,7 @@ export default async function EventsPage() {
       _count: { select: { attendances: { where: { status: "CONFIRMED" } } } },
     },
     orderBy: { date: "asc" },
+    take: 100,
   });
 
   // 2. 获取当前城市本周开放的所有公开报名活动 (POOL 或公开的 DINNER 等)
@@ -45,6 +46,7 @@ export default async function EventsPage() {
       _count: { select: { attendances: { where: { status: "CONFIRMED" } } } },
     },
     orderBy: { date: "asc" },
+    take: 100,
   });
 
   const eventsToShow = [...myJoinedEvents, ...publicCityEvents];

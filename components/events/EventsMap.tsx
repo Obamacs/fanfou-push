@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import AMapLoader from "@amap/amap-jsapi-loader";
 import { EVENT_TYPE_COLORS } from "@/lib/constants";
 
 interface MapEvent {
@@ -32,8 +31,15 @@ export function EventsMap({ events, defaultCity = "Shanghai" }: EventsMapProps) 
 
     const initMap = async () => {
       try {
+        const amapKey = process.env.NEXT_PUBLIC_AMAP_KEY;
+        if (!amapKey) {
+          console.error("NEXT_PUBLIC_AMAP_KEY is not configured");
+          return;
+        }
+
+        const { default: AMapLoader } = await import("@amap/amap-jsapi-loader");
         const AMap = await AMapLoader.load({
-          key: process.env.NEXT_PUBLIC_AMAP_KEY || "257501275a6867c79f1bb06e03f456a6",
+          key: amapKey,
           version: "2.0",
           plugins: ["AMap.Geocoder"],
         });

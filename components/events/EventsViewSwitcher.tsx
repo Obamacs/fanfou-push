@@ -1,9 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { EventCard } from "@/components/events/EventCard";
-import { EventsMap } from "@/components/events/EventsMap";
 import { Calendar, Map as MapIcon, List } from "lucide-react";
+
+const EventsMap = dynamic(
+  () => import("@/components/events/EventsMap").then((mod) => mod.EventsMap),
+  { ssr: false }
+);
 
 interface EventItem {
   id: string;

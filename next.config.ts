@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
         hostname: "lwercdnrvxrsnjjvojfx.supabase.co",
       },
     ],
+    formats: ["image/avif", "image/webp"],
+    qualities: [72, 75],
+    minimumCacheTTL: 2678400, // 31 days
   },
   async headers() {
     return [

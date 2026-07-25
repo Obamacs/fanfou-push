@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/get-current-user";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -12,26 +12,13 @@ export default async function DashboardPage() {
     return null;
   }
 
-  const user = await db.user.findUnique({
-    where: { id: session.user.id as string },
-    include: {
-      ratingsReceived: true,
-      interests: { include: { interest: true } },
-      eventAttendances: {
-        include: { event: true },
-        where: { event: { status: "UPCOMING" } },
-      },
-      matchMemberships: {
-        where: { match: { status: { in: ["PENDING", "CONFIRMED"] } } },
-      },
-    },
-  });
+  const user = await getCurrentUser();
 
   if (!user) return null;
 
-  const upcomingCount = user.eventAttendances.length;
+  const upcomingCount = user._count.eventAttendances;
   const avgRating = user.averageRating?.toFixed(1) || "暂无";
-  const matchCount = user.matchMemberships.length;
+  const matchCount = user._count.matchMemberships;
 
   return (
     <div className="page-shell">
@@ -113,7 +100,7 @@ export default async function DashboardPage() {
             { value: upcomingCount, label: "待参加", color: "text-[#FF2442]" },
             { value: avgRating, label: "评分", color: "text-[#ff9500]" },
             { value: matchCount, label: "历史同桌", color: "text-[#34c759]" },
-            { value: user.interests.length, label: "兴趣", color: "text-[#af52de]" },
+            { value: user._count.interests, label: "兴趣", color: "text-[#af52de]" },
           ].map((stat) => (
             <Card key={stat.label} className="surface-card rounded-lg p-5 text-center">
               <div className={`text-[28px] font-bold ${stat.color} mb-0.5`}>

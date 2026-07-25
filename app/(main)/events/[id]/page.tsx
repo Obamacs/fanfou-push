@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { ensureEventStatusUpdated } from "@/lib/event-utils";
+import { calculateEventStatus } from "@/lib/event-utils";
 import { AttendButton } from "@/components/events/AttendButton";
 import { DeleteEventButton } from "@/components/events/DeleteEventButton";
 import { AMap } from "@/components/events/AMap";
@@ -42,26 +42,15 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
 
   if (!event) notFound();
 
-  // ✅ FIX: Ensure event status is up-to-date before rendering
-  // This updates the database status based on current time
-  await ensureEventStatusUpdated(id);
-
-  // Reload event to get the updated status
-  event = await db.event.findUnique({
-    where: { id },
-    include: {
-      creator: { select: { id: true, name: true, avatarUrl: true } },
-      attendances: {
-        where: { status: { in: ["CONFIRMED", "PENDING", "WAITLISTED"] } },
-        include: { user: { select: { id: true, name: true, avatarUrl: true, gender: true, ageGroup: true } } },
-        orderBy: { joinedAt: "asc" },
-      },
-      reviews: { where: { userId: session?.user?.id || "anonymous" }, select: { id: true } },
-      _count: { select: { attendances: { where: { status: "CONFIRMED" } } } },
-    },
-  });
-
-  if (!event) notFound();
+  // Compute the current status in memory instead of re-querying the DB.
+  // Persist any change in the background so it doesn't block rendering.
+  const calculatedStatus = calculateEventStatus(event.date);
+  if (calculatedStatus !== event.status) {
+    event = { ...event, status: calculatedStatus as typeof event.status };
+    db.event
+      .update({ where: { id }, data: { status: calculatedStatus as any } })
+      .catch((err) => console.error(`[EventStatus] Failed to persist status for ${id}:`, err));
+  }
 
   // Load dynamic settings from database
   const settingsRow = await db.appSettings.findUnique({
@@ -182,7 +171,7 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
               alt={event.title}
               fill
               className="object-cover"
-              priority
+              preload
               sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
             />
           ) : (
@@ -433,7 +422,7 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
         )}
 
         {/* Mutual Connect Section */}
-        {isPastEvent && attendance?.status === "CONFIRMED" && session?.user && (
+        {isPastEvent && attendance?.status === "CONFIRMED" && session?.user?.id && (
           <MutualConnect 
             eventId={event.id} 
             attendees={confirmedAttendees} 

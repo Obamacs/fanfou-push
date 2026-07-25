@@ -1,5 +1,6 @@
 import { Card } from "@/components/ui/card";
 import Link from "next/link";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Coffee, Dumbbell, Heart, Sparkles, Utensils, Users, ChevronRight } from "lucide-react";
 
@@ -83,7 +84,15 @@ export default function AboutPage() {
             </div>
           </div>
 
-          <div className="relative min-h-[520px] overflow-hidden rounded-lg bg-cover bg-center shadow-[0_24px_70px_rgba(90,35,30,0.18)]" style={{ backgroundImage: "url(/login-hero.jpg)" }}>
+          <div className="relative min-h-[520px] overflow-hidden rounded-lg shadow-[0_24px_70px_rgba(90,35,30,0.18)]">
+            <Image
+              src="/login-hero.jpg"
+              alt=""
+              fill
+              preload
+              sizes="(max-width: 1024px) 100vw, 55vw"
+              className="object-cover"
+            />
             <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(20,10,8,0.05),rgba(20,10,8,0.58))]" />
             <div className="absolute bottom-6 left-6 right-6 grid gap-3 sm:grid-cols-3">
               {stats.slice(0, 3).map((stat) => (
