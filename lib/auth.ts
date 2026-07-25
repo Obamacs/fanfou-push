@@ -11,6 +11,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import { db } from "./db";
 import bcrypt from "bcryptjs";
 import { createHash } from "crypto";
+import { checkRateLimit } from "./rate-limit";
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -45,6 +46,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
 
         const emailClean = (credentials.email as string).toLowerCase().trim();
+
+        // Rate limit: 5 login attempts per email per 15 minutes to prevent
+        // password spraying (unlimited bcrypt.compare attempts otherwise).
+        const loginLimit = await checkRateLimit(`login:email:${emailClean}`, {
+          maxRequests: 5,
+          windowMs: 15 * 60 * 1000,
+        });
+        if (!loginLimit.allowed) {
+          return null;
+        }
 
         const user = await db.user.findUnique({
           where: { email: emailClean },

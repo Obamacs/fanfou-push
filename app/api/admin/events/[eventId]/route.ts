@@ -1,5 +1,5 @@
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/api-helpers";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function DELETE(
@@ -7,11 +7,8 @@ export async function DELETE(
   { params }: { params: Promise<{ eventId: string }> }
 ) {
   try {
-    const session = await auth();
-
-    if (!session?.user?.id || session.user.role !== "ADMIN") {
-      return NextResponse.json({ error: "未授权" }, { status: 401 });
-    }
+    const admin = await requireAdmin();
+    if (admin.error) return admin.error;
 
     const { eventId } = await params;
 

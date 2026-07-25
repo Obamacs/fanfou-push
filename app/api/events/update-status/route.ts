@@ -9,7 +9,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
+function assertCronAuthorized(req: NextRequest): NextResponse | null {
+  if (!process.env.CRON_SECRET) {
+    console.error('CRON_SECRET is not configured; refusing request');
+    return NextResponse.json({ error: 'Not configured' }, { status: 500 });
+  }
+  const authHeader = req.headers.get('authorization');
+  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  return null;
+}
+
 export async function POST(req: NextRequest) {
+  const unauthorized = assertCronAuthorized(req);
+  if (unauthorized) return unauthorized;
+
   try {
     const body = await req.json();
     const { eventId } = body;
@@ -81,6 +96,9 @@ export async function POST(req: NextRequest) {
  * 用于定期同步，例如每小时运行一次
  */
 export async function GET(req: NextRequest) {
+  const unauthorized = assertCronAuthorized(req);
+  if (unauthorized) return unauthorized;
+
   try {
     // 获取所有"即将开始"或"进行中"的事件
     const events = await db.event.findMany({
@@ -91,7 +109,8 @@ export async function GET(req: NextRequest) {
     });
 
     const now = new Date();
-    let updated = 0;
+    const toComplete: string[] = [];
+    const toOngoing: string[] = [];
 
     for (const event of events) {
       const eventDate = new Date(event.date);
@@ -106,18 +125,29 @@ export async function GET(req: NextRequest) {
         newStatus = 'ONGOING';
       }
 
-      if (newStatus !== event.status) {
-        await db.event.update({
-          where: { id: event.id },
-          data: { status: newStatus as any },
-        });
-
-        updated++;
-        console.log(
-          `[EventStatus] Updated event ${event.id} status from ${event.status} to ${newStatus}`
-        );
+      if (newStatus === 'COMPLETED' && event.status !== 'COMPLETED') {
+        toComplete.push(event.id);
+      } else if (newStatus === 'ONGOING' && event.status !== 'ONGOING') {
+        toOngoing.push(event.id);
       }
     }
+
+    await Promise.all([
+      toComplete.length > 0
+        ? db.event.updateMany({
+            where: { id: { in: toComplete } },
+            data: { status: 'COMPLETED' as any },
+          })
+        : Promise.resolve(),
+      toOngoing.length > 0
+        ? db.event.updateMany({
+            where: { id: { in: toOngoing } },
+            data: { status: 'ONGOING' as any },
+          })
+        : Promise.resolve(),
+    ]);
+
+    const updated = toComplete.length + toOngoing.length;
 
     return NextResponse.json({
       success: true,

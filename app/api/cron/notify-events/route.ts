@@ -5,12 +5,14 @@ import { sendEventRevealEmail, sendEventReminderEmail } from "@/lib/email";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  // Check authorization header
+  // Check authorization header. Fail closed: an unset CRON_SECRET must not
+  // leave this route open to the public.
+  if (!process.env.CRON_SECRET) {
+    console.error("CRON_SECRET is not configured; refusing request");
+    return NextResponse.json({ error: "Not configured" }, { status: 500 });
+  }
   const authHeader = request.headers.get("authorization");
-  if (
-    process.env.CRON_SECRET &&
-    authHeader !== `Bearer ${process.env.CRON_SECRET}`
-  ) {
+  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -29,33 +31,35 @@ export async function GET(request: Request) {
           gt: now, // still in the future
         },
       },
-      include: {
+      select: {
+        id: true,
+        title: true,
+        address: true,
+        city: true,
         attendances: {
           where: { status: "CONFIRMED" },
-          include: { user: true },
+          select: { user: { select: { email: true, name: true } } },
         },
       },
     });
 
-    for (const event of eventsToReveal) {
-      if (event.attendances.length > 0) {
-        // Send emails
-        await Promise.all(
-          event.attendances.map((att) =>
-            sendEventRevealEmail(
-              att.user.email,
-              att.user.name,
-              event.title,
-              event.address || event.city,
-              `${appUrl}/events/${event.id}`
-            )
+    await Promise.all(
+      eventsToReveal.flatMap((event) =>
+        event.attendances.map((att) =>
+          sendEventRevealEmail(
+            att.user.email,
+            att.user.name,
+            event.title,
+            event.address || event.city,
+            `${appUrl}/events/${event.id}`
           )
-        );
-      }
+        )
+      )
+    );
 
-      // Mark as notified
-      await db.event.update({
-        where: { id: event.id },
+    if (eventsToReveal.length > 0) {
+      await db.event.updateMany({
+        where: { id: { in: eventsToReveal.map((e) => e.id) } },
         data: { notified24h: true },
       });
     }
@@ -71,32 +75,32 @@ export async function GET(request: Request) {
           gt: now, // still in the future
         },
       },
-      include: {
+      select: {
+        id: true,
+        title: true,
         attendances: {
           where: { status: "CONFIRMED" },
-          include: { user: true },
+          select: { user: { select: { email: true, name: true } } },
         },
       },
     });
 
-    for (const event of eventsToRemind) {
-      if (event.attendances.length > 0) {
-        // Send emails
-        await Promise.all(
-          event.attendances.map((att) =>
-            sendEventReminderEmail(
-              att.user.email,
-              att.user.name,
-              event.title,
-              `${appUrl}/events/${event.id}`
-            )
+    await Promise.all(
+      eventsToRemind.flatMap((event) =>
+        event.attendances.map((att) =>
+          sendEventReminderEmail(
+            att.user.email,
+            att.user.name,
+            event.title,
+            `${appUrl}/events/${event.id}`
           )
-        );
-      }
+        )
+      )
+    );
 
-      // Mark as notified
-      await db.event.update({
-        where: { id: event.id },
+    if (eventsToRemind.length > 0) {
+      await db.event.updateMany({
+        where: { id: { in: eventsToRemind.map((e) => e.id) } },
         data: { notified3h: true },
       });
     }

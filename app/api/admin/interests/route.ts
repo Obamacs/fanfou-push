@@ -1,13 +1,11 @@
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/api-helpers";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET() {
   try {
-    const session = await auth();
-    if (!session?.user?.id || session.user.role !== "ADMIN") {
-      return NextResponse.json({ error: "未授权" }, { status: 401 });
-    }
+    const admin = await requireAdmin();
+    if (admin.error) return admin.error;
 
     const interests = await db.interest.findMany({
       orderBy: { name: "asc" },
@@ -23,10 +21,8 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user?.id || session.user.role !== "ADMIN") {
-      return NextResponse.json({ error: "未授权" }, { status: 401 });
-    }
+    const admin = await requireAdmin();
+    if (admin.error) return admin.error;
 
     const { name, icon } = await req.json();
 
@@ -47,10 +43,8 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user?.id || session.user.role !== "ADMIN") {
-      return NextResponse.json({ error: "未授权" }, { status: 401 });
-    }
+    const admin = await requireAdmin();
+    if (admin.error) return admin.error;
 
     const { id, name, icon } = await req.json();
 
@@ -75,10 +69,8 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user?.id || session.user.role !== "ADMIN") {
-      return NextResponse.json({ error: "未授权" }, { status: 401 });
-    }
+    const admin = await requireAdmin();
+    if (admin.error) return admin.error;
 
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");

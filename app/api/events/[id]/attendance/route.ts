@@ -29,7 +29,12 @@ export async function POST(
       return NextResponse.json({ error: "活动不存在" }, { status: 404 });
     }
 
-    const isAdmin = session.user.role === "ADMIN";
+    // Re-verify role from database to prevent stale JWT role claims
+    const currentUser = await db.user.findUnique({
+      where: { id: session.user.id },
+      select: { role: true },
+    });
+    const isAdmin = currentUser?.role === "ADMIN";
     const isCreator = event.creatorId === session.user.id;
 
     if (!isAdmin && !isCreator) {

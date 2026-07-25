@@ -187,6 +187,22 @@ export async function POST(
       const trimmedCode = couponCode.trim().toUpperCase();
 
       if (SYSTEM_PROMO_CODES.includes(trimmedCode)) {
+        // Each user may redeem a system promo code at most once (across any
+        // non-cancelled order) — these codes are unlimited-supply strings,
+        // so per-user tracking is the only cap available without a coupon record.
+        const priorPromoUse = await db.reservationOrder.findFirst({
+          where: {
+            userId,
+            couponCode: { in: SYSTEM_PROMO_CODES },
+            status: { not: "CANCELLED" },
+          },
+        });
+        if (priorPromoUse) {
+          return NextResponse.json(
+            { error: "该优惠码每人仅可使用一次，您已使用过" },
+            { status: 400 }
+          );
+        }
         platformFee = 0; // 官方营销特权礼包码免收活动组织费
         isInviteUsed = true; // 标记为 invite 逻辑以绕过 FreeCoupon 占用锁定
       } else {
@@ -271,7 +287,18 @@ export async function POST(
         // Double check invite code system limits inside transaction
         const SYSTEM_PROMO_CODES = ["MEAL2026", "WELCOME", "TIMELEFT", "FANFOU"];
         const trimmedCode = couponCode.trim().toUpperCase();
-        if (!SYSTEM_PROMO_CODES.includes(trimmedCode)) {
+        if (SYSTEM_PROMO_CODES.includes(trimmedCode)) {
+          const priorPromoUse = await tx.reservationOrder.findFirst({
+            where: {
+              userId,
+              couponCode: { in: SYSTEM_PROMO_CODES },
+              status: { not: "CANCELLED" },
+            },
+          });
+          if (priorPromoUse) {
+            throw new Error("该优惠码每人仅可使用一次，您已使用过");
+          }
+        } else {
           const invite = await tx.inviteCode.findUnique({
             where: { code: trimmedCode },
           });

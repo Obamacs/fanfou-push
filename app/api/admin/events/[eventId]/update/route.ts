@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
+import { createEventSchema, formatValidationErrors } from "@/lib/validation";
 
 export async function PUT(
   req: NextRequest,
@@ -24,19 +25,28 @@ export async function PUT(
     }
 
     const { eventId } = await params;
+    const body = await req.json();
+
+    const result = createEventSchema.partial().safeParse(body);
+    if (!result.success) {
+      return NextResponse.json(
+        { error: "参数无效", details: formatValidationErrors(result.error) },
+        { status: 400 }
+      );
+    }
     const { title, description, type, city, address, date, maxAttendees } =
-      await req.json();
+      result.data;
 
     const event = await db.event.update({
       where: { id: eventId },
       data: {
-        title,
-        description,
-        type,
-        city,
-        address,
-        date: new Date(date),
-        maxAttendees,
+        ...(title !== undefined && { title }),
+        ...(description !== undefined && { description }),
+        ...(type !== undefined && { type }),
+        ...(city !== undefined && { city }),
+        ...(address !== undefined && { address }),
+        ...(date !== undefined && { date: new Date(date) }),
+        ...(maxAttendees !== undefined && { maxAttendees }),
       },
     });
 

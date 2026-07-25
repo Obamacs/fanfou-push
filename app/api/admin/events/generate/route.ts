@@ -1,16 +1,13 @@
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/api-helpers";
 import { NextRequest, NextResponse } from "next/server";
 
 const OPERATING_CITIES = ["Shanghai", "Beijing", "Shenzhen", "Guangzhou", "Chengdu", "Hangzhou"];
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth();
-
-    if (!session?.user?.id || session.user.role !== "ADMIN") {
-      return NextResponse.json({ error: "未授权" }, { status: 401 });
-    }
+    const admin = await requireAdmin();
+    if (admin.error) return admin.error;
 
     // Calculate next Thursday 20:00
     const now = new Date();
@@ -46,7 +43,7 @@ export async function POST(req: NextRequest) {
             maxAttendees: 10000, // virtually unlimited for the pool
             priceAmount: 99, // default price for booking
             status: "UPCOMING",
-            creatorId: session.user.id, // Admin
+            creatorId: admin.userId, // Admin
             description: "报名加入本周四的盲盒晚餐。周三晚我们将为你精准匹配 5 位陌生人，并在周四揭晓神秘餐厅！",
           }
         });

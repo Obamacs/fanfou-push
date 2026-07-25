@@ -27,6 +27,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (
+      !Array.isArray(interestIds) ||
+      interestIds.length > 50 ||
+      !interestIds.every((id) => typeof id === "string" && id.length > 0)
+    ) {
+      return NextResponse.json({ error: "兴趣标签格式无效" }, { status: 400 });
+    }
+
+    if (
+      answers !== undefined &&
+      (!Array.isArray(answers) ||
+        answers.length > 50 ||
+        !answers.every(
+          (a) =>
+            a &&
+            typeof a.questionId === "string" &&
+            a.questionId.length > 0 &&
+            typeof a.answer === "string"
+        ))
+    ) {
+      return NextResponse.json({ error: "问卷答案格式无效" }, { status: 400 });
+    }
+
     // 验证枚举字段
     if (!AGE_OPTIONS.includes(ageGroup)) {
       return NextResponse.json({ error: "年龄组无效" }, { status: 400 });

@@ -8,7 +8,7 @@ export async function POST(
 ) {
   try {
     const session = await auth();
-    if (!session?.user) {
+    if (!session?.user?.id) {
       return NextResponse.json({ error: "未登录" }, { status: 401 });
     }
 
@@ -21,6 +21,23 @@ export async function POST(
 
     if (session.user.id === targetUserId) {
       return NextResponse.json({ error: "不能对自己进行操作" }, { status: 400 });
+    }
+
+    // Both the rater and the target must have actually attended this event
+    const [raterAttendance, targetAttendance] = await Promise.all([
+      db.eventAttendance.findUnique({
+        where: { eventId_userId: { eventId, userId: session.user.id } },
+      }),
+      db.eventAttendance.findUnique({
+        where: { eventId_userId: { eventId, userId: targetUserId } },
+      }),
+    ]);
+
+    if (
+      raterAttendance?.status !== "CONFIRMED" ||
+      targetAttendance?.status !== "CONFIRMED"
+    ) {
+      return NextResponse.json({ error: "只能对同场活动的参与者进行操作" }, { status: 403 });
     }
 
     const score = action === "YES" ? 1 : 0;

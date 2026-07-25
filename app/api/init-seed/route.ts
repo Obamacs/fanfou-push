@@ -13,8 +13,15 @@ function tokenMatches(provided: string, expected: string): boolean {
 export async function POST(req: NextRequest) {
   // 允许两种认证方式：管理员会话 或 SEED_TOKEN header（用于 CI/首次部署引导）
   const session = await auth();
-  const isAdminSession =
-    session?.user?.id && (session.user as { role?: string }).role === "ADMIN";
+  let isAdminSession = false;
+  if (session?.user?.id) {
+    // Re-verify role from database to prevent stale JWT role claims
+    const user = await db.user.findUnique({
+      where: { id: session.user.id },
+      select: { role: true },
+    });
+    isAdminSession = user?.role === "ADMIN";
+  }
 
   const seedToken = process.env.SEED_TOKEN;
   const providedToken = req.headers.get("x-seed-token") || "";

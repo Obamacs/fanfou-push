@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 
 const SUPABASE_URL = "https://lwercdnrvxrsnjjvojfx.supabase.co";
 
+// This route exists ONLY to serve public storage objects (images) we
+// uploaded ourselves, proxied through our own domain so they load
+// reliably in regions where Supabase's own domain is unreliable. It must
+// never become a general-purpose authenticated proxy to the Supabase
+// project — that would let any caller reach anything the anon key/RLS
+// permits, using our server as a relay.
+const PUBLIC_OBJECT_PREFIX = "/storage/v1/object/public/";
+
 // Headers that are safe to forward to Supabase. Cloudflare/Vercel-specific
 // headers (cf-*, x-forwarded-*, etc.) can cause Supabase to require
 // authentication even for public storage objects.
@@ -10,38 +18,23 @@ const SAFE_HEADERS = new Set([
   "accept-encoding",
   "accept-language",
   "cache-control",
-  "content-length",
-  "content-type",
-  "origin",
-  "pragma",
+  "if-none-match",
+  "if-modified-since",
   "range",
-  "referer",
-  "user-agent",
-  "authorization",
-  "apikey",
 ]);
 
 async function proxy(req: NextRequest) {
   const url = new URL(req.url);
-  const path = url.pathname.replace(/^\/api\/supabase/, "") + url.search;
+  const path = url.pathname.replace(/^\/api\/supabase/, "");
 
-  // 动态读取传入请求的 apikey 或 authorization 字段
-  let apikey: string | null =
-    url.searchParams.get("apikey") || req.headers.get("apikey");
-
-  if (!apikey) {
-    const authHeader = req.headers.get("authorization");
-    if (authHeader?.trim().startsWith("Bearer ")) {
-      apikey = authHeader.trim().substring(7);
-    }
+  if (!path.startsWith(PUBLIC_OBJECT_PREFIX)) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  if (!apikey) {
-    apikey =
-      process.env.SUPABASE_ANON_KEY ||
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-      null;
-  }
+  const apikey =
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    null;
   if (!apikey) {
     console.error("Supabase proxy: no anon key configured");
     return NextResponse.json(
@@ -52,8 +45,7 @@ async function proxy(req: NextRequest) {
 
   // Inject apikey as URL parameter — Vercel's runtime may strip custom
   // headers from outbound fetch calls.
-  const sep = path.includes("?") ? "&" : "?";
-  const target = `${SUPABASE_URL}${path}${sep}apikey=${encodeURIComponent(apikey)}`;
+  const target = `${SUPABASE_URL}${path}?apikey=${encodeURIComponent(apikey)}`;
 
   const headers = new Headers();
 
@@ -64,30 +56,16 @@ async function proxy(req: NextRequest) {
     }
   });
   headers.set("apikey", apikey);
-  if (!headers.has("authorization")) {
-    headers.set("authorization", `Bearer ${apikey}`);
-  }
-
-  let body: BodyInit | null = null;
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    body = await req.arrayBuffer();
-  }
+  headers.set("authorization", `Bearer ${apikey}`);
 
   try {
     const resp = await fetch(target, {
-      method: req.method,
+      method: "GET",
       headers,
-      body,
     });
 
     const respHeaders = new Headers(resp.headers);
-    // Debug: prove this version is running
-    respHeaders.set("X-Proxy-Version", "url-apikey-v5-nocache");
-    respHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate");
-    respHeaders.set("Access-Control-Allow-Origin", "*");
-    respHeaders.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
-    respHeaders.set("Access-Control-Allow-Headers", "Content-Type, Authorization, apikey");
-    respHeaders.set("Access-Control-Expose-Headers", "Content-Length, X-JSON-response-length");
+    respHeaders.set("Cache-Control", "public, max-age=31536000, immutable");
     // Strip Supabase's Cloudflare cookies to avoid leaking to our domain
     respHeaders.delete("set-cookie");
 
@@ -109,30 +87,6 @@ export async function GET(req: NextRequest) {
   return proxy(req);
 }
 
-export async function POST(req: NextRequest) {
+export async function HEAD(req: NextRequest) {
   return proxy(req);
-}
-
-export async function PUT(req: NextRequest) {
-  return proxy(req);
-}
-
-export async function DELETE(req: NextRequest) {
-  return proxy(req);
-}
-
-export async function PATCH(req: NextRequest) {
-  return proxy(req);
-}
-
-export async function OPTIONS(_req: NextRequest) {
-  return new NextResponse(null, {
-    status: 204,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, PATCH, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey",
-      "Access-Control-Max-Age": "86400",
-    },
-  });
 }
