@@ -548,9 +548,20 @@ enum OrderStatus {
   CANCELLED
 }
 
+
 enum RefundStatus {
   NOT_ELIGIBLE
   ELIGIBLE
   REFUNDED
   FORFEITED
 }
+
+// Key-value store for dynamic site settings (e.g. weekly hero image URL)
+model SiteSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@map("site_settings")
+}
+

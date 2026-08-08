@@ -22,7 +22,12 @@
       "Bash(sed -i '' 's/where: { id: webhookEventId }/where: { id: webhookEventId! }/g' \"/Users/liemjames/vs Code /timelefts/app/api/stripe/webhook/route.ts\")",
       "Bash(sed -i '' 's/payload: payload || null,/payload: payload as any || null,/g' \"/Users/liemjames/vs Code /timelefts/lib/permissions.ts\")",
       "Bash(git push *)",
-      "Bash(rm \"/Users/liemjames/vs Code /timelefts/lib/email-queue.ts\")"
+      "Bash(rm \"/Users/liemjames/vs Code /timelefts/lib/email-queue.ts\")",
+      "Bash(grep -i \"image\\\\|priority={true}\\\\|priority$\")",
+      "Bash(git rm *)",
+      "Bash(npm run *)",
+      "Bash(git fetch *)",
+      "Bash(npx vercel *)"
     ],
     "additionalDirectories": [
       "/Users/liemjames/vs Code /timelefts/app/api/stripe/webhook",
