@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 
 export type Permission =
@@ -18,6 +19,7 @@ export interface AuthContext {
   userId: string;
   email: string;
   role: "USER" | "ADMIN";
+  canCreateEvents: boolean;
 }
 
 /**
@@ -36,10 +38,17 @@ export async function validateAuth(): Promise<
     };
   }
 
-  // Get user role from database for strict validation
+  // Get user role, permissions, and ban status from database in one query
   const user = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, email: true, role: true },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      canCreateEvents: true,
+      isBanned: true,
+      isActive: true,
+    },
   });
 
   if (!user) {
@@ -49,12 +58,20 @@ export async function validateAuth(): Promise<
     };
   }
 
+  if (user.isBanned || !user.isActive) {
+    return {
+      success: false,
+      error: NextResponse.json({ error: "账号已被封禁或停用" }, { status: 403 }),
+    };
+  }
+
   return {
     success: true,
     auth: {
       userId: user.id,
       email: user.email,
       role: user.role,
+      canCreateEvents: user.canCreateEvents,
     },
   };
 }
@@ -87,12 +104,6 @@ export async function requireAdmin(): Promise<
 
 /**
  * Require specific permission with optional resource ownership verification
- * @param permission Permission to check
- * @param resourceType Type of resource to verify ownership (optional)
- * @param resourceId ID of the resource to verify (optional)
- * @returns Auth context if authorized, or error response
- *
- * CRITICAL FIX: This now properly validates resource ownership for EDIT_EVENT and DELETE_EVENT
  */
 export async function requirePermission(
   permission: Permission,
@@ -112,11 +123,7 @@ export async function requirePermission(
     return authResult;
   }
 
-  // Check if user has the permission
-  const hasPermission = await checkUserPermission(
-    authResult.auth.userId,
-    permission
-  );
+  const hasPermission = hasBasePermission(authResult.auth, permission);
 
   if (!hasPermission) {
     return {
@@ -128,7 +135,6 @@ export async function requirePermission(
     };
   }
 
-  // CRITICAL FIX: For EDIT_EVENT and DELETE_EVENT, verify resource ownership
   if (
     (permission === "EDIT_EVENT" || permission === "DELETE_EVENT") &&
     resourceType &&
@@ -154,49 +160,19 @@ export async function requirePermission(
   return authResult;
 }
 
-/**
- * Check if user has specific base permission (without resource ownership)
- * Use requirePermission() for full permission check including ownership
- */
-async function checkUserPermission(
-  userId: string,
-  permission: Permission
-): Promise<boolean> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: {
-      role: true,
-      canCreateEvents: true,
-      isBanned: true,
-    },
-  });
+function hasBasePermission(authContext: AuthContext, permission: Permission): boolean {
+  if (authContext.role === "ADMIN") return true;
 
-  if (!user) return false;
-
-  // Banned users have no permissions
-  if (user.isBanned) return false;
-
-  // Admin has all permissions
-  if (user.role === "ADMIN") return true;
-
-  // Regular users: check specific permissions
   switch (permission) {
     case "CREATE_EVENT":
-      return user.canCreateEvents === true;
     case "EDIT_EVENT":
-      // CRITICAL FIX: Only check if user can create events
-      // Resource ownership must be verified in requirePermission()
-      return user.canCreateEvents === true;
     case "DELETE_EVENT":
-      // CRITICAL FIX: Only check if user can create events
-      // Resource ownership must be verified in requirePermission()
-      return user.canCreateEvents === true;
+      return authContext.canCreateEvents === true;
     case "VIEW_ADMIN_PANEL":
     case "MANAGE_USERS":
     case "MANAGE_REPORTS":
     case "MANAGE_COUPONS":
     case "VIEW_ANALYTICS":
-      // Regular users cannot access admin-only features
       return false;
     default:
       return false;
@@ -205,7 +181,6 @@ async function checkUserPermission(
 
 /**
  * Verify user owns the resource (for edit/delete operations)
- * CRITICAL FIX: Now supports multiple resource types
  */
 export async function verifyOwnership(
   userId: string,
@@ -239,12 +214,10 @@ export async function verifyOwnership(
       }
 
       case "report": {
-        // Only admins can modify reports, regular users cannot
         return false;
       }
 
       case "user": {
-        // Users can only modify their own profile
         return resourceId === userId;
       }
 
@@ -259,26 +232,22 @@ export async function verifyOwnership(
 
 /**
  * Log audit event for admin or system actions
- * CRITICAL FIX: Now properly handles system audit logs
  */
 export async function logAuditEvent(
   adminId: string,
   action: string,
   targetType: string,
   targetId?: string,
-  payload?: Record<string, unknown>
+  payload?: Prisma.InputJsonValue
 ): Promise<void> {
   try {
-    // Validate adminId
     if (!adminId || adminId.length === 0) {
       console.warn("[Permissions] Invalid adminId for audit log");
       return;
     }
 
-    // For "system" actions, create a special system admin entry
     const actualAdminId = adminId === "system" ? "SYSTEM" : adminId;
 
-    // Verify admin exists (if not system)
     if (actualAdminId !== "SYSTEM") {
       const admin = await db.user.findUnique({
         where: { id: actualAdminId },
@@ -299,7 +268,7 @@ export async function logAuditEvent(
         action,
         targetType,
         targetId: targetId || null,
-        payload: payload as any || null,
+        payload: payload ?? undefined,
       },
     });
   } catch (error) {

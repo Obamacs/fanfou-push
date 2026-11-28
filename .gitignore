@@ -45,3 +45,8 @@ next-env.d.ts
 # local SQLite databases (dev only)
 *.db
 *.db-journal
+
+# local IDE/tooling & scratch files
+.claude/settings.local.json
+scratch/
+/.prisma

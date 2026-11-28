@@ -470,7 +470,7 @@ export default function ProfilePage() {
               </div>
               <h2 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">邀请好友，共享晚餐</h2>
               <p className="mt-2.5 text-xs sm:text-sm leading-relaxed text-white/90 max-w-xl">
-                每成功邀请一位新朋友注册饭否，你和Ta均可**各获得一张免费餐券**（单张价值 129 元），无门槛参加周四晚 20:00 的心仪盲盒聚餐！
+                每成功邀请一位新朋友注册饭否，你和Ta均可<strong>各获得一张免费餐券</strong>（单张价值 129 元），无门槛参加周四晚 20:00 的心仪盲盒聚餐！
               </p>
 
               {inviteData ? (

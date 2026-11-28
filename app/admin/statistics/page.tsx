@@ -26,7 +26,7 @@ async function getStatisticsData() {
       events,
       newUsersWeek,
       newEventsWeek,
-    ] = await db.$transaction([
+    ] = await Promise.all([
       db.user.count(),
       db.user.count({ where: { isActive: true, isBanned: false } }),
       db.user.count({ where: { isBanned: true } }),

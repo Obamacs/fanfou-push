@@ -4,20 +4,23 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin, logAuditEvent } from "@/lib/permissions";
 import { z } from "zod";
 
-// Input validation schema
 const refundRequestSchema = z.object({
   action: z.enum(["refund", "forfeit"]),
   reason: z.string().min(5, "原因至少5个字").max(500, "原因不能超过500字").optional(),
 });
 
-type RefundRequest = z.infer<typeof refundRequestSchema>;
+class RefundConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RefundConflictError";
+  }
+}
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    // Step 1: Validate admin permission
     const authResult = await requireAdmin();
     if (!authResult.success) {
       return authResult.error;
@@ -26,15 +29,11 @@ export async function POST(
     const adminUserId = authResult.auth.userId;
     const { id: orderId } = await params;
 
-    // Step 2: Parse and validate request body
     let body: unknown;
     try {
       body = await req.json();
     } catch {
-      return NextResponse.json(
-        { error: "请求体格式无效" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "请求体格式无效" }, { status: 400 });
     }
 
     const validation = refundRequestSchema.safeParse(body);
@@ -45,33 +44,31 @@ export async function POST(
         errors[path] = issue.message;
       });
       return NextResponse.json(
-        {
-          error: "数据验证失败",
-          details: errors,
-        },
+        { error: "数据验证失败", details: errors },
         { status: 400 }
       );
     }
 
     const { action, reason } = validation.data;
 
-    // Step 3: Verify order exists
-    const order = await db.reservationOrder.findUnique({
-      where: { id: orderId },
-      include: {
-        user: { select: { email: true, name: true } },
-        event: { select: { id: true, title: true } },
-      },
-    });
+    const [order, adminUser] = await Promise.all([
+      db.reservationOrder.findUnique({
+        where: { id: orderId },
+        include: {
+          user: { select: { email: true, name: true } },
+          event: { select: { id: true, title: true } },
+        },
+      }),
+      db.user.findUnique({
+        where: { id: adminUserId },
+        select: { email: true, name: true },
+      }),
+    ]);
 
     if (!order) {
-      return NextResponse.json(
-        { error: "订单不存在" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "订单不存在" }, { status: 404 });
     }
 
-    // Step 4: Validate order state
     if (order.status !== "CONFIRMED") {
       return NextResponse.json(
         { error: "该订单尚未确认支付，无法处理保证金退还" },
@@ -82,40 +79,35 @@ export async function POST(
     if (order.refundStatus === "REFUNDED" || order.refundStatus === "FORFEITED") {
       return NextResponse.json(
         { error: `保证金已处理完毕，当前状态为 ${order.refundStatus}` },
-        { status: 400 }
+        { status: 409 }
       );
     }
 
-    // Step 5: Get admin name for audit
-    const adminUser = await db.user.findUnique({
-      where: { id: adminUserId },
-      select: { email: true, name: true },
-    });
     const operator = adminUser?.name || adminUser?.email || "ADMIN";
+    const targetRefundStatus = action === "refund" ? "REFUNDED" : "FORFEITED";
+    const refundedAt = action === "refund" ? new Date() : null;
 
-    // Step 6: Process refund/forfeit with transaction
     const result = await db.$transaction(async (tx) => {
-      if (action === "refund") {
-        return await tx.reservationOrder.update({
-          where: { id: orderId },
-          data: {
-            refundStatus: "REFUNDED",
-            refundedAt: new Date(),
-            refundOperator: operator,
-          },
-        });
-      } else {
-        return await tx.reservationOrder.update({
-          where: { id: orderId },
-          data: {
-            refundStatus: "FORFEITED",
-            refundOperator: operator,
-          },
-        });
+      const updated = await tx.reservationOrder.updateMany({
+        where: {
+          id: orderId,
+          status: "CONFIRMED",
+          refundStatus: { in: ["ELIGIBLE", "NOT_ELIGIBLE"] },
+        },
+        data: {
+          refundStatus: targetRefundStatus,
+          refundedAt,
+          refundOperator: operator,
+        },
+      });
+
+      if (updated.count !== 1) {
+        throw new RefundConflictError("保证金状态已变更，请刷新后重试");
       }
+
+      return tx.reservationOrder.findUniqueOrThrow({ where: { id: orderId } });
     });
 
-    // Step 7: Log audit event
     await logAuditEvent(
       adminUserId,
       action === "refund" ? "ORDER_DEPOSIT_REFUND" : "ORDER_DEPOSIT_FORFEIT",
@@ -133,10 +125,8 @@ export async function POST(
       }
     );
 
-    // Step 8: Revalidate cache
     revalidatePath(`/events/${order.eventId}`);
 
-    // Step 9: Return success response
     const message =
       action === "refund"
         ? "保证金退还记录已登记成功！"
@@ -155,6 +145,9 @@ export async function POST(
       },
     });
   } catch (error) {
+    if (error instanceof RefundConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     console.error("Refund/Forfeit order error:", error);
     return NextResponse.json(
       { error: "处理保证金对账失败" },

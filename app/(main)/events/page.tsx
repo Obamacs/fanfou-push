@@ -1,55 +1,51 @@
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/get-current-user";
 import { EventsViewSwitcher } from "@/components/events/EventsViewSwitcher";
 import { Sparkles } from "lucide-react";
 import { redirect } from "next/navigation";
 
 export default async function EventsPage() {
-  const session = await auth();
-  
-  if (!session?.user?.id) {
+  const user = await getCurrentUser();
+  if (!user) {
     redirect("/login");
   }
 
-  const user = await db.user.findUnique({
-    where: { id: session.user.id },
-    select: { city: true },
-  });
+  const userCity = user.city || "上海";
 
-  const userCity = user?.city || "Shanghai"; // Default fallback
-
-  // 1. 获取用户已经报名参加的活动 (无论类型和城市，只要报名了)
-  const myJoinedEvents = await db.event.findMany({
-    where: {
-      status: "UPCOMING",
-      attendances: {
-        some: { userId: session.user.id, status: { in: ["PENDING", "CONFIRMED"] } },
+  const [myJoinedEvents, publicCityEvents] = await Promise.all([
+    db.event.findMany({
+      where: {
+        status: "UPCOMING",
+        attendances: {
+          some: { userId: user.id, status: { in: ["PENDING", "CONFIRMED"] } },
+        },
       },
-    },
-    include: {
-      creator: { select: { id: true, name: true, avatarUrl: true } },
-      _count: { select: { attendances: { where: { status: "CONFIRMED" } } } },
-    },
-    orderBy: { date: "asc" },
-    take: 100,
-  });
+      include: {
+        creator: { select: { id: true, name: true, avatarUrl: true } },
+        _count: { select: { attendances: { where: { status: "CONFIRMED" } } } },
+      },
+      orderBy: { date: "asc" },
+      take: 100,
+    }),
+    db.event.findMany({
+      where: {
+        status: "UPCOMING",
+        city: { contains: userCity, mode: "insensitive" },
+      },
+      include: {
+        creator: { select: { id: true, name: true, avatarUrl: true } },
+        _count: { select: { attendances: { where: { status: "CONFIRMED" } } } },
+      },
+      orderBy: { date: "asc" },
+      take: 100,
+    }),
+  ]);
 
-  // 2. 获取当前城市本周开放的所有公开报名活动 (POOL 或公开的 DINNER 等)
-  const publicCityEvents = await db.event.findMany({
-    where: {
-      status: "UPCOMING",
-      city: { contains: userCity, mode: "insensitive" },
-      id: { notIn: myJoinedEvents.map(e => e.id) }, // 避免重复显示用户已加入的活动
-    },
-    include: {
-      creator: { select: { id: true, name: true, avatarUrl: true } },
-      _count: { select: { attendances: { where: { status: "CONFIRMED" } } } },
-    },
-    orderBy: { date: "asc" },
-    take: 100,
-  });
-
-  const eventsToShow = [...myJoinedEvents, ...publicCityEvents];
+  const joinedIds = new Set(myJoinedEvents.map((e) => e.id));
+  const eventsToShow = [
+    ...myJoinedEvents,
+    ...publicCityEvents.filter((e) => !joinedIds.has(e.id)),
+  ];
 
   return (
     <div className="page-shell">
@@ -67,10 +63,10 @@ export default async function EventsPage() {
           </p>
         </div>
 
-        <EventsViewSwitcher 
-          events={eventsToShow} 
-          userCity={userCity} 
-          currentUserId={session?.user?.id} 
+        <EventsViewSwitcher
+          events={eventsToShow}
+          userCity={userCity}
+          currentUserId={user.id}
         />
       </div>
     </div>

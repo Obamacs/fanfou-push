@@ -1,26 +1,25 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
-
-const SETTINGS_KEY = "runtime_settings";
+import { getCachedRuntimeSettings } from "@/lib/cached-queries";
 
 export async function GET() {
   try {
-    const row = await db.appSettings.findUnique({
-      where: { key: SETTINGS_KEY },
-    });
-    if (row) {
-      const parsed = JSON.parse(row.value);
-      return NextResponse.json({
-        wechatQRCodeUrl: parsed.wechatQRCodeUrl || "",
-        alipayQRCodeUrl: parsed.alipayQRCodeUrl || "",
-      });
-    }
+    const settings = await getCachedRuntimeSettings();
+    return NextResponse.json(
+      {
+        wechatQRCodeUrl: settings.wechatQRCodeUrl || "",
+        alipayQRCodeUrl: settings.alipayQRCodeUrl || "",
+      },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600",
+        },
+      }
+    );
   } catch (error) {
     console.error("Failed to fetch public settings:", error);
+    return NextResponse.json({
+      wechatQRCodeUrl: "",
+      alipayQRCodeUrl: "",
+    });
   }
-
-  return NextResponse.json({
-    wechatQRCodeUrl: "",
-    alipayQRCodeUrl: "",
-  });
 }

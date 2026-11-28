@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/api-helpers";
+import { revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET() {
@@ -34,6 +35,8 @@ export async function POST(req: NextRequest) {
       data: { name: name.trim(), icon: icon || null },
     });
 
+    revalidateTag("onboarding-meta", { expire: 0 });
+
     return NextResponse.json({ interest }, { status: 201 });
   } catch (error) {
     console.error("Create interest error:", error);
@@ -60,6 +63,8 @@ export async function PATCH(req: NextRequest) {
       },
     });
 
+    revalidateTag("onboarding-meta", { expire: 0 });
+
     return NextResponse.json({ interest });
   } catch (error) {
     console.error("Update interest error:", error);
@@ -85,6 +90,8 @@ export async function DELETE(req: NextRequest) {
     }
 
     await db.interest.delete({ where: { id } });
+
+    revalidateTag("onboarding-meta", { expire: 0 });
 
     return NextResponse.json({ success: true });
   } catch (error) {

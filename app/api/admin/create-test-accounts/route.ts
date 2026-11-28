@@ -9,6 +9,13 @@ function generatePassword(): string {
 }
 
 export async function POST() {
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "Not available in production" },
+      { status: 403 }
+    );
+  }
+
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
 
@@ -19,18 +26,21 @@ export async function POST() {
         name: "Admin",
         password: process.env.SEED_ADMIN_PASSWORD || generatePassword(),
         role: "ADMIN" as const,
+        fromEnv: Boolean(process.env.SEED_ADMIN_PASSWORD),
       },
       {
         email: process.env.SEED_TEST_EMAIL || "test@meal-meet.com",
         name: "Test User",
         password: process.env.SEED_TEST_PASSWORD || generatePassword(),
         role: "USER" as const,
+        fromEnv: Boolean(process.env.SEED_TEST_PASSWORD),
       },
       {
         email: process.env.SEED_DEMO_EMAIL || "demo@meal-meet.com",
         name: "Demo User",
         password: process.env.SEED_DEMO_PASSWORD || generatePassword(),
         role: "USER" as const,
+        fromEnv: Boolean(process.env.SEED_DEMO_PASSWORD),
       },
     ];
 
@@ -39,6 +49,7 @@ export async function POST() {
     for (const account of testAccounts) {
       const existingUser = await db.user.findUnique({
         where: { email: account.email },
+        select: { id: true },
       });
 
       if (existingUser) {
@@ -66,7 +77,7 @@ export async function POST() {
       results.push({
         email: account.email,
         name: account.name,
-        password: account.password,
+        ...(account.fromEnv ? {} : { password: account.password }),
         status: "✅ 创建成功",
       });
     }

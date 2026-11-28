@@ -1,4 +1,4 @@
-type LogMeta = Record<string, any>;
+type LogMeta = Record<string, unknown>;
 
 class StructuredLogger {
   private format(level: "INFO" | "WARN" | "ERROR" | "DEBUG", message: string, meta?: LogMeta) {
@@ -21,11 +21,11 @@ class StructuredLogger {
     console.warn(this.format("WARN", message, meta));
   }
 
-  public error(message: string, error?: any, meta?: LogMeta) {
+  public error(message: string, error?: unknown, meta?: LogMeta) {
     const errorDetails = error
       ? {
-          error_message: error.message || String(error),
-          error_stack: error.stack,
+          error_message: error instanceof Error ? error.message : String(error),
+          error_stack: error instanceof Error ? error.stack : undefined,
           ...meta,
         }
       : meta;

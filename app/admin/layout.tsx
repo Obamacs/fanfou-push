@@ -15,10 +15,10 @@ async function AdminNavbar() {
 
   const admin = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { role: true },
+    select: { role: true, isBanned: true, isActive: true },
   });
 
-  if (!admin || admin.role !== "ADMIN") {
+  if (!admin || admin.role !== "ADMIN" || admin.isBanned || !admin.isActive) {
     redirect("/admin-login");
   }
 

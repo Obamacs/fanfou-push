@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { requireAuth } from "@/lib/api-helpers";
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -9,22 +9,38 @@ import {
   CHILDREN_OPTIONS,
 } from "@/lib/onboarding-constants";
 
+function isSafeImageUrl(url: string): boolean {
+  return (
+    url.startsWith("https://") ||
+    url.startsWith("/api/supabase/") ||
+    url.startsWith("/")
+  );
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth();
+    const authResult = await requireAuth();
+    if (authResult.error) return authResult.error;
+    const userId = authResult.userId;
 
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "未授权" }, { status: 401 });
-    }
+    const {
+      ageGroup,
+      gender,
+      relationshipGoal,
+      smokingHabit,
+      drinkingHabit,
+      wantsChildren,
+      avatar,
+      city,
+      interestIds,
+      answers,
+      refundMethod,
+      refundAccount,
+      refundRealName,
+    } = await req.json();
 
-    const { ageGroup, gender, relationshipGoal, smokingHabit, drinkingHabit, wantsChildren, avatar, city, interestIds, answers, refundMethod, refundAccount, refundRealName } = await req.json();
-
-    // 验证必填字段
     if (!ageGroup || !gender || !relationshipGoal || !city || !interestIds || interestIds.length === 0) {
-      return NextResponse.json(
-        { error: "请填写所有必填项" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "请填写所有必填项" }, { status: 400 });
     }
 
     if (
@@ -50,7 +66,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "问卷答案格式无效" }, { status: 400 });
     }
 
-    // 验证枚举字段
     if (!AGE_OPTIONS.includes(ageGroup)) {
       return NextResponse.json({ error: "年龄组无效" }, { status: 400 });
     }
@@ -71,53 +86,66 @@ export async function POST(req: NextRequest) {
     if (wantsChildren && !validChildren.includes(wantsChildren)) {
       return NextResponse.json({ error: "生育意愿无效" }, { status: 400 });
     }
-    if (!city || typeof city !== "string" || city.trim().length === 0) {
-      return NextResponse.json({ error: "请选择或输入城市" }, { status: 400 });
+    if (typeof city !== "string" || city.trim().length === 0 || city.trim().length > 50) {
+      return NextResponse.json({ error: "请选择或输入有效城市" }, { status: 400 });
     }
 
-    const userId = session.user.id as string;
+    if (avatar !== undefined && avatar !== null && avatar !== "") {
+      if (typeof avatar !== "string" || avatar.length > 1000 || !isSafeImageUrl(avatar)) {
+        return NextResponse.json({ error: "头像地址无效" }, { status: 400 });
+      }
+    }
 
-    // 更新用户基本信息
-    await db.user.update({
-      where: { id: userId },
-      data: {
-        ageGroup,
-        gender,
-        relationshipGoal,
-        smokingHabit,
-        drinkingHabit,
-        wantsChildren,
-        avatarUrl: avatar,
-        city,
-        isOnboarded: true,
-        refundMethod: refundMethod || null,
-        refundAccount: refundAccount || null,
-        refundRealName: refundRealName || null,
-      },
-    });
+    if (refundMethod && refundMethod !== "WECHAT" && refundMethod !== "ALIPAY") {
+      return NextResponse.json({ error: "退款方式无效" }, { status: 400 });
+    }
+    if (refundAccount && (typeof refundAccount !== "string" || refundAccount.length > 1000)) {
+      return NextResponse.json({ error: "退款账号格式无效" }, { status: 400 });
+    }
+    if (refundRealName && (typeof refundRealName !== "string" || refundRealName.length > 50)) {
+      return NextResponse.json({ error: "真实姓名格式无效" }, { status: 400 });
+    }
 
-    // 批量创建用户兴趣
-    await db.userInterest.createMany({
-      data: interestIds.map((interestId: string) => ({
-        userId,
-        interestId,
-      })),
-      skipDuplicates: true,
-    });
+    await db.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          ageGroup,
+          gender,
+          relationshipGoal,
+          smokingHabit,
+          drinkingHabit,
+          wantsChildren,
+          avatarUrl: avatar || null,
+          city: city.trim(),
+          isOnboarded: true,
+          refundMethod: refundMethod || null,
+          refundAccount: refundAccount ? String(refundAccount).trim() : null,
+          refundRealName: refundRealName ? String(refundRealName).trim() : null,
+        },
+      });
 
-    // 批量创建问卷答案
-    if (answers && answers.length > 0) {
-      await db.questionnaireAnswer.createMany({
-        data: answers.map(
-          (item: { questionId: string; answer: string }) => ({
+      await tx.userInterest.deleteMany({ where: { userId } });
+      await tx.userInterest.createMany({
+        data: interestIds.map((interestId: string) => ({
+          userId,
+          interestId,
+        })),
+        skipDuplicates: true,
+      });
+
+      if (answers && answers.length > 0) {
+        await tx.questionnaireAnswer.deleteMany({ where: { userId } });
+        await tx.questionnaireAnswer.createMany({
+          data: answers.map((item: { questionId: string; answer: string }) => ({
             userId,
             questionId: item.questionId,
             answer: item.answer,
-          })
-        ),
-        skipDuplicates: true,
-      });
-    }
+          })),
+          skipDuplicates: true,
+        });
+      }
+    });
 
     return NextResponse.json(
       { message: "引导完成，欢迎加入饭否！" },

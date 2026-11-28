@@ -1,24 +1,29 @@
-import { auth } from "@/lib/auth";
-import { getCurrentUser } from "@/lib/get-current-user";
+import { getCurrentUser, getDashboardCounts } from "@/lib/get-current-user";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { Calendar, MessageCircle, Sparkles, ChevronRight } from "lucide-react";
 
+function getChinaGreeting(): string {
+  const hourStr = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    hour12: false,
+    timeZone: "Asia/Shanghai",
+  }).format(new Date());
+  const hour = Number.parseInt(hourStr, 10);
+  if (hour >= 5 && hour < 12) return "早上好";
+  if (hour >= 12 && hour < 18) return "下午好";
+  return "晚上好";
+}
+
 export default async function DashboardPage() {
-  const session = await auth();
-
-  if (!session?.user) {
-    return null;
-  }
-
   const user = await getCurrentUser();
-
   if (!user) return null;
 
-  const upcomingCount = user._count.eventAttendances;
+  const counts = await getDashboardCounts(user.id);
+  const upcomingCount = counts.eventAttendances;
   const avgRating = user.averageRating?.toFixed(1) || "暂无";
-  const matchCount = user._count.matchMemberships;
+  const matchCount = counts.matchMemberships;
+  const greeting = getChinaGreeting();
 
   return (
     <div className="page-shell">
@@ -29,35 +34,12 @@ export default async function DashboardPage() {
             Dinner week
           </div>
           <h1 className="text-[34px] font-semibold tracking-tight text-[#271f1d] sm:text-5xl">
-            {user.name}，下午好
+            {user.name}，{greeting}
           </h1>
           <p className="mt-3 max-w-2xl text-[17px] leading-7 text-[#9d8580]">
             这周想遇见谁？
           </p>
         </div>
-
-        {/* Onboarding prompt */}
-        {!user.isOnboarded && (
-          <Card className="surface-card mb-8 rounded-lg p-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#fff0ef]">
-                  <Sparkles className="h-5 w-5 text-[#ff2442]" />
-                </div>
-                <div>
-                  <h2 className="text-[17px] font-semibold text-[#271f1d]">完善你的个人资料</h2>
-                  <p className="text-[15px] text-[#9d8580]">完成后即可开始匹配和参加活动</p>
-                </div>
-              </div>
-              <Link href="/onboarding">
-                <Button className="rounded-lg bg-[#ff2442] font-medium text-white hover:bg-[#ee1838]">
-                  <Sparkles className="w-4 h-4 mr-1.5" />
-                  开始
-                </Button>
-              </Link>
-            </div>
-          </Card>
-        )}
 
         {/* Quick actions — 2 cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-10">
@@ -80,7 +62,7 @@ export default async function DashboardPage() {
           <Link href="/messages" className="group">
             <Card className="surface-card rounded-lg p-6 transition-all hover:-translate-y-0.5 hover:shadow-[0_22px_60px_rgba(80,35,30,0.12)]">
               <div className="mb-5 flex h-10 w-10 items-center justify-center rounded-lg bg-[#ff9500]/10">
-                <MessageCircle className="w-5 h-5 text-[#ff9500]" />
+                <MessageCircle className="w-5 w-5 text-[#ff9500]" />
               </div>
               <h3 className="mb-1 text-[17px] font-semibold text-[#271f1d]">消息</h3>
               <p className="mb-4 text-[15px] leading-6 text-[#9d8580]">
@@ -100,7 +82,7 @@ export default async function DashboardPage() {
             { value: upcomingCount, label: "待参加", color: "text-[#FF2442]" },
             { value: avgRating, label: "评分", color: "text-[#ff9500]" },
             { value: matchCount, label: "历史同桌", color: "text-[#34c759]" },
-            { value: user._count.interests, label: "兴趣", color: "text-[#af52de]" },
+            { value: counts.interests, label: "兴趣", color: "text-[#af52de]" },
           ].map((stat) => (
             <Card key={stat.label} className="surface-card rounded-lg p-5 text-center">
               <div className={`text-[28px] font-bold ${stat.color} mb-0.5`}>
@@ -136,7 +118,7 @@ export default async function DashboardPage() {
           <h3 className="mb-4 text-[15px] font-semibold text-[#271f1d]">小贴士</h3>
           <div className="space-y-3 text-[15px] leading-6 text-[#9d8580]">
             <p>· 完善个性化问卷能让算法更精准地为你找到契合的同桌</p>
-            <p>· 餐厅地址将在活动开始前 12 小时揭晓，保持神秘感</p>
+            <p>· 餐厅地址将在活动开始前 24 小时揭晓，保持神秘感</p>
             <p>· 别紧张 — 走进门就知道，每个人都和你一样期待今晚</p>
           </div>
         </Card>

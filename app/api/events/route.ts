@@ -1,3 +1,4 @@
+import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { EVENT_TYPES } from "@/lib/constants";
 import { createEventSchema, formatValidationErrors } from "@/lib/validation";
@@ -8,6 +9,10 @@ import { revalidatePath } from "next/cache";
 
 export async function GET(req: NextRequest) {
   try {
+    const session = await auth();
+    const requesterId = session?.user?.id ?? null;
+    const isAdmin = session?.user?.role === "ADMIN";
+
     const searchParams = req.nextUrl.searchParams;
     const city = searchParams.get("city");
     const type = searchParams.get("type");
@@ -42,7 +47,27 @@ export async function GET(req: NextRequest) {
       take: 20,
     });
 
-    return NextResponse.json({ events });
+    const now = Date.now();
+    const redactedEvents = events.map((event) => {
+      const revealAt = new Date(event.date).getTime() - 24 * 60 * 60 * 1000;
+      const isAddressRevealed =
+        now >= revealAt ||
+        (requesterId !== null && event.creatorId === requesterId) ||
+        isAdmin;
+
+      if (isAddressRevealed) {
+        return event;
+      }
+
+      return {
+        ...event,
+        address: null,
+        latitude: null,
+        longitude: null,
+      };
+    });
+
+    return NextResponse.json({ events: redactedEvents });
   } catch (error) {
     console.error("Failed to fetch events:", error);
     return NextResponse.json(
@@ -54,15 +79,14 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    // Step 1: Check authentication and permission
     const authResult = await requirePermission("CREATE_EVENT");
     if (!authResult.success) {
       return authResult.error;
     }
 
     const userId = authResult.auth.userId;
+    const isAdmin = authResult.auth.role === "ADMIN";
 
-    // Step 2: Parse and validate request body
     let body: unknown;
     try {
       body = await req.json();
@@ -73,7 +97,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Step 3: Validate input using Zod schema
     const validation = createEventSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(
@@ -103,14 +126,26 @@ export async function POST(req: NextRequest) {
       alcoholPolicy,
     } = validation.data;
 
-    // Convert date string to Date object
+    if (matchId && !isAdmin) {
+      const membership = await db.matchMember.findUnique({
+        where: {
+          matchId_userId: { matchId, userId },
+        },
+        select: { userId: true },
+      });
+      if (!membership) {
+        return NextResponse.json(
+          { error: "您无权关联此匹配小组" },
+          { status: 403 }
+        );
+      }
+    }
+
     const eventDate = new Date(date);
     const max = Math.max(2, Math.min(200, maxAttendees || 6));
     const price = Math.max(0, Math.min(10000, priceAmount || 0));
 
-    // Step 4: Create event and attendances in atomic transaction
     const event = await db.$transaction(async (tx) => {
-      // 4.1: Create the event
       const newEvent = await tx.event.create({
         data: {
           title,
@@ -137,14 +172,6 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      // 4.2: Get creator's role
-      const creatorUser = await tx.user.findUnique({
-        where: { id: userId },
-        select: { role: true },
-      });
-      const isAdmin = creatorUser?.role === "ADMIN";
-
-      // 4.3: Auto-add creator as confirmed attendee (skip for admins)
       if (!isAdmin) {
         await tx.eventAttendance.create({
           data: {
@@ -155,7 +182,6 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      // 4.4: Auto-invite match members if provided
       if (matchId && autoInviteMembers && Array.isArray(autoInviteMembers)) {
         const matchMembers = await tx.matchMember.findMany({
           where: {
@@ -184,8 +210,7 @@ export async function POST(req: NextRequest) {
       return newEvent;
     });
 
-    // Step 5: Log audit event
-    if (authResult.auth.role === "ADMIN") {
+    if (isAdmin) {
       await logAuditEvent(userId, "CREATE_EVENT", "Event", event.id, {
         title: event.title,
         type: event.type,

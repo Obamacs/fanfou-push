@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -60,42 +60,64 @@ export default function AdminOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("PENDING");
-  
+  const [refreshTick, setRefreshTick] = useState(0);
+
   // Refund dialog states
   const [selectedRefundOrder, setSelectedRefundOrder] = useState<Order | null>(null);
   const [isRefundDialogOpen, setIsRefundDialogOpen] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
 
-  const fetchOrders = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      // Handle special Tab filters
-      if (statusFilter === "REFUND_DEPOSIT") {
-        params.append("status", "CONFIRMED"); // Refunds are only processed on confirmed orders
-      } else if (statusFilter !== "ALL") {
-        params.append("status", statusFilter);
-      }
-
-      if (searchQuery) {
-        params.append("q", searchQuery);
-      }
-      const res = await fetch(`/api/admin/orders?${params.toString()}`);
-      const data = await res.json();
-      if (res.ok) {
-        setOrders(data.orders || []);
-      }
-    } catch (err) {
-      console.error("Failed to fetch orders:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [searchQuery, statusFilter]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
-    void fetchOrders();
-  }, [fetchOrders]);
+    const controller = new AbortController();
+
+    const loadOrders = async () => {
+      try {
+        const params = new URLSearchParams();
+        if (statusFilter === "REFUND_DEPOSIT") {
+          params.append("status", "CONFIRMED");
+        } else if (statusFilter !== "ALL") {
+          params.append("status", statusFilter);
+        }
+
+        if (debouncedSearch.trim()) {
+          params.append("q", debouncedSearch.trim());
+        }
+
+        const res = await fetch(`/api/admin/orders?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        const data = await res.json();
+        if (!controller.signal.aborted && res.ok) {
+          setOrders(data.orders || []);
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name !== "AbortError") {
+          console.error("Failed to fetch orders:", err);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadOrders();
+    return () => controller.abort();
+  }, [debouncedSearch, statusFilter, refreshTick]);
+
+  const handleRefreshOrders = () => {
+    setLoading(true);
+    setRefreshTick((t) => t + 1);
+  };
 
   const handleProcessOrder = async (orderId: string, action: "confirm" | "cancel") => {
     const isConfirmed = await confirm(`确定要${action === "confirm" ? "确认收款" : "取消这笔预约"}吗？`, "确认操作");
@@ -274,7 +296,7 @@ export default function AdminOrdersPage() {
           </p>
         </div>
         <Button
-          onClick={() => void fetchOrders()}
+          onClick={handleRefreshOrders}
           variant="outline"
           size="sm"
           className="border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-white self-start sm:self-auto rounded-full px-5 py-2 shadow-xs transition-all"
@@ -308,7 +330,10 @@ export default function AdminOrdersPage() {
           ].map((tab) => (
             <button
               key={tab.value}
-              onClick={() => setStatusFilter(tab.value)}
+              onClick={() => {
+                setLoading(true);
+                setStatusFilter(tab.value);
+              }}
               className={`px-4 py-2 text-xs font-semibold rounded-xl transition-all ${
                 statusFilter === tab.value
                   ? "bg-[#FF2442] text-white shadow-md scale-[1.02]"

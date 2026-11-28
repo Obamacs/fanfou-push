@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { selectBalancedGroup, calculateActivityScore } from "@/lib/matching";
+import { selectBalancedGroup, calculateActivityScore, buildAnswerMap } from "@/lib/matching";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-helpers";
 import { sendAlert } from "@/lib/alert";
@@ -16,17 +16,33 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "缺少 Pool Event ID" }, { status: 400 });
     }
 
-    // 1. Fetch the Pool Event and its attendees
+    // Atomically lock the pool event by transitioning UPCOMING -> ONGOING so concurrent runs cannot duplicate tables
+    const claimed = await db.event.updateMany({
+      where: { id: poolEventId, type: "POOL", status: "UPCOMING" },
+      data: { status: "ONGOING" },
+    });
+
+    if (claimed.count !== 1) {
+      return NextResponse.json({ error: "等候池不存在或已在处理中" }, { status: 409 });
+    }
+
     const poolEvent = await db.event.findUnique({
-      where: { id: poolEventId, type: "POOL" },
+      where: { id: poolEventId },
       include: {
         attendances: {
           where: { status: "CONFIRMED" },
           include: {
             user: {
-              include: {
-                interests: { include: { interest: true } },
-                answers: true,
+              select: {
+                id: true,
+                ageGroup: true,
+                gender: true,
+                relationshipGoal: true,
+                smokingHabit: true,
+                drinkingHabit: true,
+                wantsChildren: true,
+                interests: { select: { interest: { select: { id: true, name: true } } } },
+                answers: { select: { questionId: true, answer: true } },
               },
             },
           },
@@ -40,12 +56,15 @@ export async function POST(req: NextRequest) {
 
     const attendees = poolEvent.attendances;
     if (attendees.length === 0) {
+      // Restore pool status if empty
+      await db.event.update({
+        where: { id: poolEventId },
+        data: { status: "UPCOMING" },
+      });
       return NextResponse.json({ error: "等候池中没有确认的报名者" }, { status: 400 });
     }
 
-    // 2. Prepare the pool for the algorithm
-    // We map attendees to the Candidate interface required by selectBalancedGroup
-    let pool = attendees.map(a => ({
+    let pool = attendees.map((a) => ({
       id: a.user.id,
       ageGroup: a.user.ageGroup,
       gender: a.user.gender,
@@ -55,112 +74,99 @@ export async function POST(req: NextRequest) {
       wantsChildren: a.user.wantsChildren,
       interests: a.user.interests,
       answers: a.user.answers,
-      score: 50, // Default score, normally calculated against a seed
-      originalUser: a.user,
+      score: 50,
     }));
 
     const tables: Array<Array<{ id: string }>> = [];
     const TABLE_SIZE = 6;
     const MIN_TABLE_SIZE = 4;
 
-    // 3. Chunking logic
     while (pool.length > 0) {
       if (pool.length < MIN_TABLE_SIZE && tables.length > 0) {
-        // Not enough for a new table, distribute remaining users to existing tables if possible
-        // Or if we can't distribute, just form a small table anyway.
-        // For simplicity, we just form a smaller table.
         tables.push([...pool]);
         break;
       }
 
       const seed = pool[0];
       const others = pool.slice(1);
+      const seedAnswerMap = buildAnswerMap(seed.answers);
 
-      // Re-score others based on seed (using a default activity type for Dinner)
-      const scoredOthers = others.map(candidate => ({
+      const scoredOthers = others.map((candidate) => ({
         ...candidate,
-        score: calculateActivityScore(seed, candidate, "吃饭"), 
+        score: calculateActivityScore(seed, candidate, "吃饭", seedAnswerMap),
       }));
 
-      // Select group members
       const selectedOthers = selectBalancedGroup(seed, scoredOthers, TABLE_SIZE, MIN_TABLE_SIZE);
-      
       const currentTable = [seed, ...selectedOthers];
       tables.push(currentTable);
 
-      // Remove selected users from pool
-      const selectedIds = new Set(currentTable.map(c => c.id));
-      pool = pool.filter(c => !selectedIds.has(c.id));
+      const selectedIds = new Set(currentTable.map((c) => c.id));
+      pool = pool.filter((c) => !selectedIds.has(c.id));
     }
 
-    // 4. Create Match and Event (Table) for each chunk
     let tablesCreated = 0;
 
     await db.$transaction(async (tx) => {
       for (let i = 0; i < tables.length; i++) {
         const tableGroup = tables[i];
-        
-        // a. Create a Match
+
         const match = await tx.match.create({
           data: {
             status: "CONFIRMED",
             city: poolEvent.city,
-            ageGroup: "MIXED", // simplified
-            expiresAt: new Date(poolEvent.date.getTime() + 24 * 60 * 60 * 1000), // expires 1 day after event
+            ageGroup: "MIXED",
+            expiresAt: new Date(poolEvent.date.getTime() + 24 * 60 * 60 * 1000),
             members: {
-              create: tableGroup.map(c => ({
+              create: tableGroup.map((c) => ({
                 userId: c.id,
                 confirmed: true,
-              }))
-            }
-          }
+              })),
+            },
+          },
         });
 
-        // b. Create the Dinner Event
         const dinnerEvent = await tx.event.create({
           data: {
             title: `聚餐分桌 #${i + 1}`,
-            type: "DINNER",
+            type: "饭局",
             city: poolEvent.city,
             date: poolEvent.date,
             maxAttendees: TABLE_SIZE,
-            priceAmount: 0, // already paid
+            priceAmount: 0,
             status: "UPCOMING",
-            creatorId: adminUserId, // Admin is creator
+            creatorId: adminUserId,
             matchId: match.id,
-            // Address remains empty until Admin fills it, but it's hidden by reveal logic anyway
-            address: "", 
-            description: "算法分配的专属餐桌。具体的餐厅信息会在活动开始前 12 小时准时揭晓！",
-          }
+            address: "",
+            description: "算法分配的专属餐桌。具体的餐厅信息会在活动开始前 24 小时准时揭晓！",
+          },
         });
 
-        // c. Transfer Attendance
         await tx.eventAttendance.createMany({
-          data: tableGroup.map(c => ({
+          data: tableGroup.map((c) => ({
             eventId: dinnerEvent.id,
             userId: c.id,
             status: "CONFIRMED",
-          }))
+          })),
         });
 
         tablesCreated++;
       }
 
-      // 5. Delete the old Pool Attendances and mark Pool Event as COMPLETED
       await tx.eventAttendance.deleteMany({
-        where: { eventId: poolEventId }
+        where: { eventId: poolEventId },
       });
 
       await tx.event.update({
         where: { id: poolEventId },
-        data: { status: "COMPLETED" }
+        data: { status: "COMPLETED" },
       });
-    });
+    }, { timeout: 20000 });
 
     return NextResponse.json({ success: true, tablesCreated });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Unknown Error";
     console.error("Matchmaking run error:", error);
-    await sendAlert("分桌匹配算法运行失败", error.message || "Unknown Error");
+    await sendAlert("分桌匹配算法运行失败", message);
     return NextResponse.json(
       { error: "算法运行失败" },
       { status: 500 }

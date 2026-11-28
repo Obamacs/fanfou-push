@@ -133,6 +133,7 @@ function RegisterContent() {
           fill
           sizes="51vw"
           quality={72}
+          preload
           className="object-cover"
         />
         <div className="absolute inset-0 bg-[linear-gradient(120deg,rgba(18,10,9,0.78),rgba(18,10,9,0.36)_48%,rgba(255,36,66,0.14))]" />

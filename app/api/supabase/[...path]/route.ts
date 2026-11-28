@@ -1,14 +1,19 @@
+import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 
-const SUPABASE_URL = "https://lwercdnrvxrsnjjvojfx.supabase.co";
+const SUPABASE_URL = (
+  process.env.SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  "https://lwercdnrvxrsnjjvojfx.supabase.co"
+).replace(/\/$/, "");
 
 // This route exists ONLY to serve public storage objects (images) we
 // uploaded ourselves, proxied through our own domain so they load
 // reliably in regions where Supabase's own domain is unreliable. It must
 // never become a general-purpose authenticated proxy to the Supabase
-// project — that would let any caller reach anything the anon key/RLS
-// permits, using our server as a relay.
+// project.
 const PUBLIC_OBJECT_PREFIX = "/storage/v1/object/public/";
+const ALLOWED_PUBLIC_BUCKETS = new Set(["avatars", "events", "site-assets"]);
 
 // Headers that are safe to forward to Supabase. Cloudflare/Vercel-specific
 // headers (cf-*, x-forwarded-*, etc.) can cause Supabase to require
@@ -23,11 +28,47 @@ const SAFE_HEADERS = new Set([
   "range",
 ]);
 
+function sanitizePublicStoragePath(rawPathname: string): string | null {
+  const rawPath = rawPathname.replace(/^\/api\/supabase/, "");
+  if (!rawPath || rawPath.includes("\\") || rawPath.includes("\0")) {
+    return null;
+  }
+
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return null;
+  }
+
+  if (decoded.includes("..") || decoded.includes("\\") || decoded.includes("\0") || decoded.includes("%")) {
+    return null;
+  }
+
+  const normalized = path.posix.normalize(decoded);
+  if (!normalized.startsWith(PUBLIC_OBJECT_PREFIX)) {
+    return null;
+  }
+
+  const relativeObjectPath = normalized.slice(PUBLIC_OBJECT_PREFIX.length);
+  const segments = relativeObjectPath.split("/").filter(Boolean);
+  if (segments.length < 2) {
+    return null;
+  }
+
+  const bucket = segments[0];
+  if (!ALLOWED_PUBLIC_BUCKETS.has(bucket)) {
+    return null;
+  }
+
+  return `${PUBLIC_OBJECT_PREFIX}${segments.map((s) => encodeURIComponent(s)).join("/")}`;
+}
+
 async function proxy(req: NextRequest) {
   const url = new URL(req.url);
-  const path = url.pathname.replace(/^\/api\/supabase/, "");
+  const safePath = sanitizePublicStoragePath(url.pathname);
 
-  if (!path.startsWith(PUBLIC_OBJECT_PREFIX)) {
+  if (!safePath) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
@@ -45,7 +86,7 @@ async function proxy(req: NextRequest) {
 
   // Inject apikey as URL parameter — Vercel's runtime may strip custom
   // headers from outbound fetch calls.
-  const target = `${SUPABASE_URL}${path}?apikey=${encodeURIComponent(apikey)}`;
+  const target = `${SUPABASE_URL}${safePath}?apikey=${encodeURIComponent(apikey)}`;
 
   const headers = new Headers();
 
@@ -60,12 +101,17 @@ async function proxy(req: NextRequest) {
 
   try {
     const resp = await fetch(target, {
-      method: "GET",
+      method: req.method === "HEAD" ? "HEAD" : "GET",
       headers,
     });
 
     const respHeaders = new Headers(resp.headers);
-    respHeaders.set("Cache-Control", "public, max-age=31536000, immutable");
+    respHeaders.set("X-Content-Type-Options", "nosniff");
+    if (resp.ok) {
+      respHeaders.set("Cache-Control", "public, max-age=31536000, immutable");
+    } else {
+      respHeaders.delete("Cache-Control");
+    }
     // Strip Supabase's Cloudflare cookies to avoid leaking to our domain
     respHeaders.delete("set-cookie");
 

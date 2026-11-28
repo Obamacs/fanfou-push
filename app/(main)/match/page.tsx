@@ -1,5 +1,5 @@
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/get-current-user";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -7,24 +7,20 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 export default async function MatchPage() {
-  const session = await auth();
+  const user = await getCurrentUser();
 
-  if (!session?.user?.id) {
+  if (!user) {
     redirect("/login");
   }
 
-  const user = await db.user.findUnique({
-    where: { id: session.user.id },
-  });
-
-  if (!user?.isOnboarded) {
+  if (!user.isOnboarded) {
     redirect("/onboarding");
   }
 
   // Query current user's active match
   const matchMember = await db.matchMember.findFirst({
     where: {
-      userId: session.user.id,
+      userId: user.id,
       match: {
         status: { in: ["PENDING", "CONFIRMED"] },
       },
@@ -102,7 +98,7 @@ export default async function MatchPage() {
 
   const match = matchMember.match;
   const currentUserMember = match.members.find(
-    (m) => m.userId === session.user?.id
+    (m) => m.userId === user.id
   );
   const confirmedCount = match.members.filter((m) => m.confirmed).length;
   const totalMembers = match.members.length;

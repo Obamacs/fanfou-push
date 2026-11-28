@@ -1,60 +1,78 @@
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/api-helpers";
-import { NextRequest, NextResponse } from "next/server";
+import { CITIES } from "@/lib/constants";
+import { NextResponse } from "next/server";
 
-const OPERATING_CITIES = ["Shanghai", "Beijing", "Shenzhen", "Guangzhou", "Chengdu", "Hangzhou"];
+const OPERATING_CITIES = CITIES.slice(0, 7); // ["长沙", "北京", "上海", "广州", "深圳", "成都", "杭州"]
 
-export async function POST(req: NextRequest) {
+/**
+ * Compute next Thursday 20:00 Asia/Shanghai (UTC+8, which is 12:00:00 UTC).
+ */
+function getNextThursdayShanghai2000(): Date {
+  const CST_OFFSET_MS = 8 * 60 * 60 * 1000;
+  const nowCst = new Date(Date.now() + CST_OFFSET_MS);
+  const dayOfWeek = nowCst.getUTCDay(); // 0=Sun ... 4=Thu
+  const hourCst = nowCst.getUTCHours();
+
+  let daysUntilThursday = (4 - dayOfWeek + 7) % 7;
+  if (daysUntilThursday === 0 && hourCst >= 20) {
+    daysUntilThursday = 7;
+  }
+
+  // Target 20:00 CST = 12:00 UTC on that calendar date in CST
+  return new Date(
+    Date.UTC(
+      nowCst.getUTCFullYear(),
+      nowCst.getUTCMonth(),
+      nowCst.getUTCDate() + daysUntilThursday,
+      12,
+      0,
+      0,
+      0
+    )
+  );
+}
+
+export async function POST() {
   try {
     const admin = await requireAdmin();
     if (admin.error) return admin.error;
 
-    // Calculate next Thursday 20:00
-    const now = new Date();
-    const nextThursday = new Date();
-    // getDay() -> 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
-    let daysUntilThursday = (4 - now.getDay() + 7) % 7;
-    if (daysUntilThursday === 0 && now.getHours() >= 20) {
-      daysUntilThursday = 7; // If it's already past Thursday 8PM, get next week
-    }
-    
-    nextThursday.setDate(now.getDate() + daysUntilThursday);
-    nextThursday.setHours(20, 0, 0, 0);
+    const nextThursday = getNextThursdayShanghai2000();
 
-    const generatedEvents = [];
+    const existingPools = await db.event.findMany({
+      where: {
+        type: "POOL",
+        city: { in: [...OPERATING_CITIES] },
+        date: nextThursday,
+      },
+      select: { city: true },
+    });
 
-    // Check and create pool events for each city
-    for (const city of OPERATING_CITIES) {
-      const existingPool = await db.event.findFirst({
-        where: {
+    const existingCitySet = new Set(existingPools.map((e) => e.city));
+    const missingCities = OPERATING_CITIES.filter((c) => !existingCitySet.has(c));
+
+    if (missingCities.length > 0) {
+      await db.event.createMany({
+        data: missingCities.map((city) => ({
+          title: `${city} 周四盲盒晚餐等候池`,
           type: "POOL",
           city,
           date: nextThursday,
-        }
+          maxAttendees: 10000,
+          priceAmount: 99,
+          status: "UPCOMING",
+          creatorId: admin.userId,
+          description:
+            "报名加入本周四的盲盒晚餐。周三晚我们将为你精准匹配 5 位陌生人，并在周四揭晓神秘餐厅！",
+        })),
       });
-
-      if (!existingPool) {
-        const newPool = await db.event.create({
-          data: {
-            title: `${city} 周四盲盒晚餐等候池`,
-            type: "POOL",
-            city,
-            date: nextThursday,
-            maxAttendees: 10000, // virtually unlimited for the pool
-            priceAmount: 99, // default price for booking
-            status: "UPCOMING",
-            creatorId: admin.userId, // Admin
-            description: "报名加入本周四的盲盒晚餐。周三晚我们将为你精准匹配 5 位陌生人，并在周四揭晓神秘餐厅！",
-          }
-        });
-        generatedEvents.push(newPool);
-      }
     }
 
-    return NextResponse.json({ 
-      success: true, 
-      message: `成功生成了 ${generatedEvents.length} 个城市的等候池`,
-      date: nextThursday 
+    return NextResponse.json({
+      success: true,
+      message: `成功生成了 ${missingCities.length} 个城市的等候池`,
+      date: nextThursday,
     });
   } catch (error) {
     console.error("Generate pool events error:", error);

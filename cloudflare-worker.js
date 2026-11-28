@@ -13,21 +13,16 @@ function getCorsOrigin(request) {
     'https://www.meal-meet.com',
     'http://localhost:3000'
   ];
-  
+
   if (allowedOrigins.includes(origin)) {
     return origin;
   }
-  
-  // Allow Vercel preview branch deployments dynamically
-  if (/^https:\/\/timelefts-.*\.vercel\.app$/.test(origin)) {
-    return origin;
-  }
-  
+
   return allowedOrigins[0]; // fallback to main production domain
 }
 
-export default {
-  async fetch(request, env, ctx) {
+const worker = {
+  async fetch(request, env) {
     const corsOrigin = getCorsOrigin(request);
 
     // 处理 CORS preflight 请求
@@ -112,3 +107,5 @@ export default {
     }
   },
 };
+
+export default worker;

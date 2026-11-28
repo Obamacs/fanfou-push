@@ -1,17 +1,55 @@
 import { Resend } from "resend";
 
+let resendClient: Resend | null = null;
+
 function getResend() {
   const key = process.env.RESEND_API_KEY;
   if (!key) {
     throw new Error("RESEND_API_KEY is not configured");
   }
-  return new Resend(key);
+  if (!resendClient) {
+    resendClient = new Resend(key);
+  }
+  return resendClient;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function assertSafeMagicLink(link: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(link);
+  } catch {
+    throw new Error("Invalid magic link URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("Invalid magic link protocol");
+  }
+  const configuredOrigin = process.env.NEXTAUTH_URL
+    ? new URL(process.env.NEXTAUTH_URL).origin
+    : null;
+  const isLocalHost =
+    parsed.hostname === "localhost" ||
+    parsed.hostname === "127.0.0.1" ||
+    parsed.hostname === "[::1]";
+  if (configuredOrigin && parsed.origin !== configuredOrigin && !isLocalHost) {
+    throw new Error("Untrusted magic link origin");
+  }
+  return parsed.toString();
 }
 
 export const EMAIL_FROM = process.env.EMAIL_FROM || "饭否 <noreply@mail.meal-meet.com>";
 
 export async function sendMagicLinkEmail(email: string, link: string) {
   const resend = getResend();
+  const safeLink = escapeHtml(assertSafeMagicLink(link));
   const startTime = Date.now();
 
   try {
@@ -23,7 +61,7 @@ export async function sendMagicLinkEmail(email: string, link: string) {
         <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto;">
           <h1 style="color: #2D1E1A;">饭否 🍚</h1>
           <p>点击下面的按钮登录你的饭否账号：</p>
-          <a href="${link}"
+          <a href="${safeLink}"
              style="display: inline-block; padding: 14px 32px;
                     background-color: #2D1E1A; color: #fff;
                     text-decoration: none; border-radius: 8px;
@@ -55,6 +93,10 @@ export async function sendMagicLinkEmail(email: string, link: string) {
 
 export async function sendEventRevealEmail(email: string, userName: string, eventTitle: string, restaurantName: string, eventUrl: string) {
   const resend = getResend();
+  const safeName = escapeHtml(userName);
+  const safeTitle = escapeHtml(eventTitle);
+  const safeRestaurant = escapeHtml(restaurantName);
+  const safeUrl = escapeHtml(eventUrl);
   try {
     const response = await resend.emails.send({
       from: EMAIL_FROM,
@@ -63,14 +105,14 @@ export async function sendEventRevealEmail(email: string, userName: string, even
       html: `
         <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto; color: #2D2420;">
           <h1 style="color: #FF2442;">饭否 🍚</h1>
-          <h2>${userName}，你好！</h2>
+          <h2>${safeName}，你好！</h2>
           <p>恭喜！算法已为您匹配了同城的新朋友。今晚的盲盒晚餐地点已经揭晓：</p>
           <div style="background-color: #FFF5F3; padding: 16px; border-radius: 12px; margin: 20px 0;">
-            <h3 style="margin: 0 0 8px 0;">${eventTitle}</h3>
-            <p style="margin: 0;"><strong>餐厅地址：</strong>${restaurantName}</p>
+            <h3 style="margin: 0 0 8px 0;">${safeTitle}</h3>
+            <p style="margin: 0;"><strong>餐厅地址：</strong>${safeRestaurant}</p>
           </div>
           <p>无需做攻略，明天下班后直接赴约即可。点击下方按钮查看聚餐详细信息和同桌参与者：</p>
-          <a href="${eventUrl}"
+          <a href="${safeUrl}"
              style="display: inline-block; padding: 14px 32px;
                     background-color: #FF2442; color: #fff;
                     text-decoration: none; border-radius: 8px;
@@ -93,6 +135,9 @@ export async function sendEventRevealEmail(email: string, userName: string, even
 
 export async function sendEventReminderEmail(email: string, userName: string, eventTitle: string, eventUrl: string) {
   const resend = getResend();
+  const safeName = escapeHtml(userName);
+  const safeTitle = escapeHtml(eventTitle);
+  const safeUrl = escapeHtml(eventUrl);
   try {
     const response = await resend.emails.send({
       from: EMAIL_FROM,
@@ -101,11 +146,11 @@ export async function sendEventReminderEmail(email: string, userName: string, ev
       html: `
         <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto; color: #2D2420;">
           <h1 style="color: #FF2442;">饭否 🍚</h1>
-          <h2>${userName}，马上要见面啦！</h2>
-          <p>距离 <strong>${eventTitle}</strong> 还有不到 3 小时，下班后带上好心情出发吧。</p>
+          <h2>${safeName}，马上要见面啦！</h2>
+          <p>距离 <strong>${safeTitle}</strong> 还有不到 3 小时，下班后带上好心情出发吧。</p>
           <p><strong>接头暗号：</strong> 到店后，请告知服务员您预订了“饭否”的桌位，或向大家展示本邮件/订单记录。</p>
           <p>不要紧张，所有人都是第一次见面，一个真诚的微笑就是最好的开场白。</p>
-          <a href="${eventUrl}"
+          <a href="${safeUrl}"
              style="display: inline-block; padding: 14px 32px;
                     background-color: #FF2442; color: #fff;
                     text-decoration: none; border-radius: 8px;

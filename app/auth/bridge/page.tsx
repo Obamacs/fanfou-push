@@ -29,7 +29,7 @@ function BridgeContent() {
     const token = searchParams.get("token");
     const email = searchParams.get("email")?.trim().toLowerCase();
     const next = searchParams.get("next") || "/dashboard";
-    const safeNext = (next.startsWith("/") && !next.startsWith("//")) ? next : "/dashboard";
+    const safeNext = /^\/($|[^/\\])/.test(next) ? next : "/dashboard";
 
     if (!token || !email) {
       router.replace("/login?error=missing_bridge_params");

@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
-import { Users, Link2, ToggleLeft, ToggleRight, RefreshCw, Search } from "lucide-react";
+import { Users, Link2, ToggleRight, RefreshCw, Search } from "lucide-react";
 
 interface InviteUsage {
   id: string;
@@ -33,30 +33,56 @@ export function InviteManager() {
   const [codes, setCodes] = useState<InviteCode[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  const fetchCodes = useCallback(async () => {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadCodes = async () => {
+      try {
+        const params = new URLSearchParams({ page: String(page), limit: "50" });
+        if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
+        const res = await fetch(`/api/admin/invites?${params}`, {
+          signal: controller.signal,
+        });
+        const data = await res.json();
+        if (!controller.signal.aborted) {
+          if (!res.ok) throw new Error(data.error);
+          setError("");
+          setCodes(data.codes);
+          setTotal(data.total);
+        }
+      } catch (e) {
+        if (e instanceof Error && e.name !== "AbortError") {
+          setError(e.message || "加载失败");
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadCodes();
+    return () => controller.abort();
+  }, [page, debouncedSearch, refreshTick]);
+
+  const reload = () => {
     setLoading(true);
-    setError("");
-    try {
-      const params = new URLSearchParams({ page: String(page), limit: "50" });
-      if (search) params.set("search", search);
-      const res = await fetch(`/api/admin/invites?${params}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setCodes(data.codes);
-      setTotal(data.total);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "加载失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [page, search]);
-
-  useEffect(() => { fetchCodes(); }, [fetchCodes]);
+    setRefreshTick((t) => t + 1);
+  };
 
   const toggleCode = async (codeId: string, isActive: boolean) => {
     setActionLoading(codeId);
@@ -66,7 +92,7 @@ export function InviteManager() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "toggle", codeId, isActive: !isActive }),
       });
-      if (res.ok) fetchCodes();
+      if (res.ok) reload();
     } catch { /* ignore */ }
     finally { setActionLoading(null); }
   };
@@ -81,24 +107,28 @@ export function InviteManager() {
       });
       const data = await res.json();
       if (res.ok) toast.success(`已为 ${data.generated} 位用户生成邀请码（共 ${data.total} 位缺失）`);
-      fetchCodes();
+      reload();
     } catch { /* ignore */ }
     finally { setActionLoading(null); }
   };
 
-  const shareUrl = (code: string) => `https://meal-meet.com/r/${code}`;
+  const shareUrl = (code: string) => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://meal-meet.com";
+    return `${origin}/r/${code}`;
+  };
 
   const copyText = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
+      toast.success("邀请链接已复制");
     } catch {
-      // fallback
       const el = document.createElement("textarea");
       el.value = text;
       document.body.appendChild(el);
       el.select();
       document.execCommand("copy");
       document.body.removeChild(el);
+      toast.success("邀请链接已复制");
     }
   };
 
@@ -130,10 +160,10 @@ export function InviteManager() {
       {/* Stats */}
       <div className="grid grid-cols-4 gap-4">
         {[
-          { label: "邀请码总数", value: codes.length, icon: Link2 },
-          { label: "激活中", value: activeCodes, icon: ToggleRight },
-          { label: "总使用次数", value: totalUsages, icon: Users },
-          { label: "已转化（参加活动）", value: convertedUsages, icon: Users },
+          { label: "邀请码总数", value: total || codes.length, icon: Link2 },
+          { label: "本页激活中", value: activeCodes, icon: ToggleRight },
+          { label: "本页使用次数", value: totalUsages, icon: Users },
+          { label: "本页已转化", value: convertedUsages, icon: Users },
         ].map((s) => (
           <Card key={s.label} className="p-4 border-0 shadow-sm">
             <div className="flex items-center gap-3">
@@ -214,7 +244,7 @@ export function InviteManager() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => copyText(shareUrl(c.code))}
+                          onClick={() => void copyText(shareUrl(c.code))}
                           className="text-xs text-[#B8A099] hover:text-[#FF2442]"
                         >
                           复制链接

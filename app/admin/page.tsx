@@ -16,7 +16,7 @@ async function getAdminDashboardData() {
       onboardedUsers,
       users,
       events,
-    ] = await db.$transaction([
+    ] = await Promise.all([
       db.user.count(),
       db.user.count({ where: { isActive: true, isBanned: false } }),
       db.event.count(),

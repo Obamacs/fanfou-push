@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ArrowLeft } from "lucide-react";
@@ -37,52 +38,107 @@ export default function ChatPage() {
   const [messageInput, setMessageInput] = useState("");
   const [sending, setSending] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const lastTimestampRef = useRef<string | null>(null);
+  const pollDelayRef = useRef(3000);
 
   useEffect(() => {
     let isMounted = true;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let activeController: AbortController | null = null;
+    lastTimestampRef.current = null;
+    pollDelayRef.current = 3000;
 
-    const fetchMessages = async () => {
+    const scheduleNext = () => {
+      if (!isMounted || document.hidden) return;
+      timerId = setTimeout(() => {
+        void fetchMessages(true);
+      }, pollDelayRef.current);
+    };
+
+    const fetchMessages = async (incremental = false) => {
+      if (document.hidden && incremental) return;
+
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+
       try {
-        const res = await fetch(`/api/messages/${userId}`);
+        const afterQuery =
+          incremental && lastTimestampRef.current
+            ? `?after=${encodeURIComponent(lastTimestampRef.current)}`
+            : "";
+        const res = await fetch(`/api/messages/${userId}${afterQuery}`, {
+          signal: controller.signal,
+        });
         const data = await res.json();
 
         if (!res.ok) {
           if (isMounted) {
             setError(data.error || "获取消息失败");
+            pollDelayRef.current = Math.min(30000, pollDelayRef.current * 2);
           }
           return;
         }
 
         if (isMounted) {
           setOtherUser(data.otherUser);
-          setMessages((prev) => {
-            // Only update messages state if the message list actually changed (different length or last message ID)
-            if (prev.length === data.messages.length && 
-                prev[prev.length - 1]?.id === data.messages[data.messages.length - 1]?.id) {
-              return prev;
-            }
-            return data.messages;
-          });
+          const incoming = (data.messages || []) as Message[];
+
+          if (incoming.length > 0) {
+            lastTimestampRef.current = incoming[incoming.length - 1].createdAt;
+            pollDelayRef.current = 3000;
+            setMessages((prev) => {
+              if (!data.incremental) {
+                if (
+                  prev.length === incoming.length &&
+                  prev[prev.length - 1]?.id === incoming[incoming.length - 1]?.id
+                ) {
+                  return prev;
+                }
+                return incoming;
+              }
+              const existingIds = new Set(prev.map((m) => m.id));
+              const fresh = incoming.filter((m) => !existingIds.has(m.id));
+              return fresh.length > 0 ? [...prev, ...fresh] : prev;
+            });
+          } else {
+            // Back off gradually when chat is idle (3s -> 6s -> 12s -> 15s)
+            pollDelayRef.current = Math.min(15000, Math.round(pollDelayRef.current * 1.5));
+          }
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") return;
         if (isMounted) {
           setError("网络错误，请重试");
+          pollDelayRef.current = Math.min(30000, pollDelayRef.current * 2);
         }
       } finally {
         if (isMounted) {
           setLoading(false);
+          scheduleNext();
         }
       }
     };
 
-    void fetchMessages();
-    const interval = setInterval(() => {
-      void fetchMessages();
-    }, 3000);
+    const handleVisibilityChange = () => {
+      if (!document.hidden && isMounted) {
+        if (timerId) clearTimeout(timerId);
+        pollDelayRef.current = 3000;
+        void fetchMessages(Boolean(lastTimestampRef.current));
+      } else if (document.hidden && timerId) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    void fetchMessages(false);
 
     return () => {
       isMounted = false;
-      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (timerId) clearTimeout(timerId);
+      activeController?.abort();
     };
   }, [userId]);
 
@@ -117,12 +173,14 @@ export default function ChatPage() {
       }
 
       setMessageInput("");
+      pollDelayRef.current = 3000;
+      if (data.message?.createdAt) {
+        lastTimestampRef.current = data.message.createdAt;
+      }
       setMessages((prev) => {
-        // Prevent duplicate appends if polling caught it first
         if (prev.some((m) => m.id === data.message.id)) return prev;
         return [...prev, data.message];
       });
-      // Force scroll to bottom immediately on self send
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
       }, 50);
@@ -150,7 +208,7 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto h-screen flex flex-col">
+    <div className="max-w-2xl mx-auto h-[calc(100vh-4rem)] flex flex-col">
       {/* Header */}
       <div className="border-b bg-white p-4 flex items-center gap-3">
         <Link href="/messages">
@@ -160,9 +218,12 @@ export default function ChatPage() {
         </Link>
         <div className="flex items-center gap-3">
           {otherUser.avatarUrl ? (
-            <img
+            <Image
               src={otherUser.avatarUrl}
               alt={otherUser.name}
+              width={40}
+              height={40}
+              unoptimized
               className="w-10 h-10 rounded-full object-cover"
             />
           ) : (
@@ -191,8 +252,8 @@ export default function ChatPage() {
               <div
                 className={`max-w-xs px-4 py-2 rounded-lg ${
                   msg.senderId === userId
-                    ? "bg-white border border-[#F0E4E0]"
-                    : "bg-[#FFF0F3]0 text-white"
+                    ? "bg-white border border-[#F0E4E0] text-[#2D2420]"
+                    : "bg-[#FF2442] text-white"
                 }`}
               >
                 <p className="break-words">{msg.content}</p>
@@ -200,7 +261,7 @@ export default function ChatPage() {
                   className={`text-xs mt-1 ${
                     msg.senderId === userId
                       ? "text-[#B8A099]"
-                      : "text-[#FF4D63]"
+                      : "text-white/80"
                   }`}
                 >
                   {new Date(msg.createdAt).toLocaleTimeString()}

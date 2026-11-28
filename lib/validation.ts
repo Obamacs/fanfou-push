@@ -1,10 +1,22 @@
 import { z } from "zod";
+import { EVENT_TYPES } from "./constants";
+
+const safeImageUrlSchema = z
+  .string()
+  .max(1000, "图片地址过长")
+  .refine(
+    (val) =>
+      val.startsWith("https://") ||
+      val.startsWith("/api/supabase/") ||
+      val.startsWith("/"),
+    "图片地址格式无效"
+  );
 
 // Event validation
 export const createEventSchema = z.object({
   title: z.string().min(1, "活动标题不能为空").max(100, "活动标题不能超过100字"),
-  type: z.string().min(1, "活动类型不能为空"),
-  city: z.string().min(1, "城市不能为空"),
+  type: z.enum(EVENT_TYPES, { message: "活动类型无效" }),
+  city: z.string().min(1, "城市不能为空").max(50, "城市名称过长"),
   address: z.string().max(200, "地址不能超过200字").optional().nullable(),
   date: z.string().refine((date) => {
     const eventDate = new Date(date);
@@ -13,16 +25,22 @@ export const createEventSchema = z.object({
   maxAttendees: z.number().int().min(2).max(200).optional(),
   priceAmount: z.number().min(0).max(10000).optional(),
   description: z.string().max(2000, "描述不能超过2000字").optional().nullable(),
-  imageUrl: z.string().url().optional().nullable(),
+  imageUrl: safeImageUrlSchema.optional().nullable(),
   matchId: z.string().optional().nullable(),
-  autoInviteMembers: z.array(z.string()).optional(),
-  estimatedSpend: z.string().optional().nullable(),
-  estimatedSpicy: z.string().optional().nullable(),
-  estimatedCuisine: z.string().optional().nullable(),
-  alcoholPolicy: z.string().optional().nullable(),
+  autoInviteMembers: z.array(z.string()).optional().nullable(),
+  estimatedSpend: z.string().max(100).optional().nullable(),
+  estimatedSpicy: z.string().max(100).optional().nullable(),
+  estimatedCuisine: z.string().max(100).optional().nullable(),
+  alcoholPolicy: z.string().max(100).optional().nullable(),
 });
 
 export type CreateEventInput = z.infer<typeof createEventSchema>;
+
+export const updateEventSchema = createEventSchema
+  .omit({ matchId: true, autoInviteMembers: true })
+  .partial();
+
+export type UpdateEventInput = z.infer<typeof updateEventSchema>;
 
 // Match validation
 export const findMatchSchema = z.object({

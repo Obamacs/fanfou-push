@@ -47,7 +47,6 @@ export function EventCard({ event }: EventCardProps) {
               fill
               sizes="(max-width: 768px) 100vw, 33vw"
               className="object-cover group-hover:scale-105 transition-transform duration-500"
-              unoptimized
             />
           ) : (
             <div className={`w-full h-full flex items-center justify-center ${colors.bg}`}>

@@ -5,6 +5,13 @@ import { requireAdmin } from "@/lib/api-helpers";
 import { issueCoupon } from "@/lib/coupon";
 import { logAdminAction } from "@/lib/admin-audit";
 
+class OrderConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OrderConflictError";
+  }
+}
+
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -20,7 +27,6 @@ export async function POST(
       return NextResponse.json({ error: "无效的操作" }, { status: 400 });
     }
 
-    // Find the order
     const order = await db.reservationOrder.findUnique({
       where: { id: orderId },
     });
@@ -32,12 +38,11 @@ export async function POST(
     if (order.status !== "PENDING") {
       return NextResponse.json(
         { error: `订单当前状态为 ${order.status}，无法重复处理` },
-        { status: 400 }
+        { status: 409 }
       );
     }
 
     if (action === "confirm") {
-      // Find the coupon first if applicable
       let couponToUse = null;
       let inviteToUse = null;
       if (order.couponCode) {
@@ -45,40 +50,48 @@ export async function POST(
           where: { code: order.couponCode },
         });
         if (!couponToUse) {
-          // It could be an invite code!
           inviteToUse = await db.inviteCode.findUnique({
             where: { code: order.couponCode.toUpperCase() },
-            include: { owner: true },
+            include: { owner: { select: { id: true, name: true } } },
           });
         }
       }
 
       let shouldIssueReferralCoupon = false;
 
-      // Confirm reservation order and update corresponding EventAttendance in a transaction
       await db.$transaction(async (tx) => {
-        // 1. Confirm the order
-        await tx.reservationOrder.update({
-          where: { id: orderId },
+        // 1. Atomic PENDING -> CONFIRMED transition guard
+        const updated = await tx.reservationOrder.updateMany({
+          where: { id: orderId, status: "PENDING" },
           data: { status: "CONFIRMED" },
         });
+        if (updated.count !== 1) {
+          throw new OrderConflictError("订单已被其他管理员处理，请刷新页面");
+        }
 
         // 2. Confirm the attendance
-        await tx.eventAttendance.update({
+        await tx.eventAttendance.upsert({
           where: {
             eventId_userId: {
               eventId: order.eventId,
               userId: order.userId,
             },
           },
-          data: {
+          create: {
+            eventId: order.eventId,
+            userId: order.userId,
+            status: "CONFIRMED",
+            paidAt: new Date(),
+            paymentId: order.orderCode,
+          },
+          update: {
             status: "CONFIRMED",
             paidAt: new Date(),
             paymentId: order.orderCode,
           },
         });
 
-        // 3. Mark the coupon as used (if one was applied)
+        // 3. Ensure the coupon is marked used for this event
         if (couponToUse) {
           await tx.freeCoupon.update({
             where: { id: couponToUse.id },
@@ -114,7 +127,6 @@ export async function POST(
         }
       });
 
-      // 5. Issue referral coupon outside transaction to prevent holding locks during LLM/API call
       if (shouldIssueReferralCoupon && inviteToUse) {
         try {
           await issueCoupon(
@@ -149,42 +161,38 @@ export async function POST(
         status: "CONFIRMED",
       });
     } else {
-      // Cancel reservation order and event attendance in a transaction
       await db.$transaction(async (tx) => {
-        // 1. Cancel the order
-        await tx.reservationOrder.update({
-          where: { id: orderId },
+        const updated = await tx.reservationOrder.updateMany({
+          where: { id: orderId, status: "PENDING" },
           data: { status: "CANCELLED" },
         });
+        if (updated.count !== 1) {
+          throw new OrderConflictError("订单已被其他管理员处理，请刷新页面");
+        }
 
-        // 2. Cancel the attendance
-        await tx.eventAttendance.update({
+        await tx.eventAttendance.updateMany({
           where: {
-            eventId_userId: {
-              eventId: order.eventId,
-              userId: order.userId,
-            },
+            eventId: order.eventId,
+            userId: order.userId,
           },
           data: {
             status: "CANCELLED",
           },
         });
 
-        // 3. Release the coupon if one was used
+        // Scope coupon restoration strictly to coupons locked for this event
         if (order.couponCode) {
-          const existingCoupon = await tx.freeCoupon.findUnique({
-            where: { code: order.couponCode },
+          await tx.freeCoupon.updateMany({
+            where: {
+              code: order.couponCode,
+              usedForEventId: order.eventId,
+            },
+            data: {
+              isUsed: false,
+              usedAt: null,
+              usedForEventId: null,
+            },
           });
-          if (existingCoupon) {
-            await tx.freeCoupon.update({
-              where: { id: existingCoupon.id },
-              data: {
-                isUsed: false,
-                usedAt: null,
-                usedForEventId: null,
-              },
-            });
-          }
         }
       });
 
@@ -211,6 +219,9 @@ export async function POST(
       });
     }
   } catch (error) {
+    if (error instanceof OrderConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     console.error("Confirm order error:", error);
     return NextResponse.json(
       { error: "对账操作失败" },

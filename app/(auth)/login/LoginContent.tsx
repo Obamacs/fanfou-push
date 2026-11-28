@@ -13,6 +13,7 @@ export default function LoginContent({ heroSrc }: { heroSrc: string }) {
   const errorParam = searchParams.get("error");
   const detailsParam = searchParams.get("details");
   const successParam = searchParams.get("success");
+  const nextParam = searchParams.get("next");
   const detailText = detailsParam ? `（${detailsParam}）` : "";
   const initialError = (() => {
     switch (errorParam) {
@@ -64,7 +65,10 @@ export default function LoginContent({ heroSrc }: { heroSrc: string }) {
       const response = await fetch("/api/auth/magic-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: emailClean }),
+        body: JSON.stringify({
+          email: emailClean,
+          ...(nextParam ? { next: nextParam } : {}),
+        }),
       });
 
       const data = await response.json();
@@ -103,8 +107,8 @@ export default function LoginContent({ heroSrc }: { heroSrc: string }) {
           fill
           sizes="52vw"
           quality={72}
+          preload
           className="object-cover object-[center_48%]"
-          unoptimized={heroSrc.startsWith("http")}
         />
         <div className="absolute inset-0 bg-[linear-gradient(115deg,rgba(16,9,8,0.78)_0%,rgba(16,9,8,0.36)_48%,rgba(255,36,66,0.16)_100%)]" />
         <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />

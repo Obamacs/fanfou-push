@@ -3,9 +3,9 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 
 /**
- * Fetches the current user, deduplicated across every call within a single
- * request via React's cache() — so the layout, a page, and any nested
- * component can each call this without triggering repeat DB round-trips.
+ * Fetches the current user with an explicit safe column selection
+ * (never exposing passwordHash), deduplicated across every call within
+ * a single request via React's cache().
  */
 export const getCurrentUser = cache(async () => {
   const session = await auth();
@@ -13,14 +13,43 @@ export const getCurrentUser = cache(async () => {
 
   return db.user.findUnique({
     where: { id: session.user.id },
-    include: {
-      _count: {
-        select: {
-          interests: true,
-          eventAttendances: { where: { event: { status: "UPCOMING" } } },
-          matchMemberships: { where: { match: { status: { in: ["PENDING", "CONFIRMED"] } } } },
-        },
-      },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      avatarUrl: true,
+      city: true,
+      age: true,
+      ageGroup: true,
+      gender: true,
+      bio: true,
+      isOnboarded: true,
+      isActive: true,
+      isBanned: true,
+      role: true,
+      canCreateEvents: true,
+      isPro: true,
+      proExpireAt: true,
+      subscriptionStatus: true,
+      averageRating: true,
+      ratingCount: true,
+      refundMethod: true,
+      refundAccount: true,
+      refundRealName: true,
     },
   });
+});
+
+export const getDashboardCounts = cache(async (userId: string) => {
+  const [interests, eventAttendances, matchMemberships] = await Promise.all([
+    db.userInterest.count({ where: { userId } }),
+    db.eventAttendance.count({
+      where: { userId, event: { status: "UPCOMING" } },
+    }),
+    db.matchMember.count({
+      where: { userId, match: { status: { in: ["PENDING", "CONFIRMED"] } } },
+    }),
+  ]);
+
+  return { interests, eventAttendances, matchMemberships };
 });

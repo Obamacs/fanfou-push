@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { stripe } from "@/lib/stripe";
 import type Stripe from "stripe";
@@ -34,17 +35,16 @@ export async function POST(req: NextRequest) {
     let event: Stripe.Event;
     try {
       event = stripe.webhooks.constructEvent(body, sig, webhookSecret);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Unknown Error";
       console.error("Webhook signature verification failed:", err);
-      await sendAlert("Stripe 支付回调签名验证失败", err.message || "Unknown Error");
+      await sendAlert("Stripe 支付回调签名验证失败", message);
       return NextResponse.json(
         { error: "Invalid signature" },
         { status: 400 }
       );
     }
 
-    // Step 1: Check for duplicate webhook (idempotency)
-    // Use a unique constraint on (provider, eventId) to prevent duplicates
     const existingWebhook = await db.webhookEvent.findUnique({
       where: {
         provider_eventId: {
@@ -56,16 +56,15 @@ export async function POST(req: NextRequest) {
 
     if (existingWebhook) {
       if (existingWebhook.status === "COMPLETED") {
-        console.log(`Webhook ${event.id} already processed successfully`);
         return NextResponse.json({ received: true });
       }
       if (existingWebhook.status === "PROCESSING") {
-        console.log(`Webhook ${event.id} is still processing, returning 202`);
         return NextResponse.json({ message: "Processing" }, { status: 202 });
       }
     }
 
-    // Step 2: Create or update webhook event record with PROCESSING status
+    const payloadJson = JSON.parse(JSON.stringify(event.data)) as Prisma.InputJsonValue;
+
     const webhookRecord = await db.webhookEvent.upsert({
       where: {
         provider_eventId: {
@@ -78,7 +77,7 @@ export async function POST(req: NextRequest) {
         eventId: event.id,
         eventType: event.type,
         status: "PROCESSING",
-        payload: event.data as any,
+        payload: payloadJson,
       },
       update: {
         status: "PROCESSING",
@@ -88,48 +87,51 @@ export async function POST(req: NextRequest) {
 
     webhookEventId = webhookRecord.id;
 
-    // Handle checkout.session.completed
     if (event.type === "checkout.session.completed") {
       const session = event.data.object as Stripe.Checkout.Session;
+
+      if (session.payment_status !== "paid") {
+        await db.webhookEvent.update({
+          where: { id: webhookEventId },
+          data: { status: "COMPLETED", processedAt: new Date() },
+        });
+        return NextResponse.json({ received: true });
+      }
 
       const eventId = session.metadata?.eventId;
       const userId = session.metadata?.userId;
 
       if (!eventId || !userId) {
-        console.error("Missing eventId or userId in metadata");
         await db.webhookEvent.update({
-          where: { id: webhookEventId! },
+          where: { id: webhookEventId },
           data: {
             status: "FAILED",
             error: "Missing eventId or userId in metadata",
           },
         });
         await sendAlert("Stripe 支付回调元数据丢失", `无法关联订单 (Session ID: ${session.id})`);
-        return NextResponse.json(
-          { error: "Missing metadata" },
-          { status: 400 }
-        );
+        return NextResponse.json({ error: "Missing metadata" }, { status: 400 });
       }
 
-      // Step 3: Use database transaction for atomic update
-      // This ensures that either both attendance and webhook status are updated, or neither
       await db.$transaction(async (tx) => {
-        // Update attendance to CONFIRMED
-        await tx.eventAttendance.update({
+        await tx.eventAttendance.upsert({
           where: {
-            eventId_userId: {
-              eventId,
-              userId,
-            },
+            eventId_userId: { eventId, userId },
           },
-          data: {
+          create: {
+            eventId,
+            userId,
             status: "CONFIRMED",
             paidAt: new Date(session.created * 1000),
-            paymentId: session.payment_intent as string,
+            paymentId: typeof session.payment_intent === "string" ? session.payment_intent : session.id,
+          },
+          update: {
+            status: "CONFIRMED",
+            paidAt: new Date(session.created * 1000),
+            paymentId: typeof session.payment_intent === "string" ? session.payment_intent : session.id,
           },
         });
 
-        // Mark webhook as completed
         await tx.webhookEvent.update({
           where: { id: webhookEventId! },
           data: {
@@ -139,14 +141,10 @@ export async function POST(req: NextRequest) {
         });
       });
 
-      // Revalidate the event page
       revalidatePath(`/events/${eventId}`);
-
-      console.log(`Payment confirmed for event ${eventId}, user ${userId}`);
     } else {
-      // For unhandled event types, still mark as completed
       await db.webhookEvent.update({
-        where: { id: webhookEventId! },
+        where: { id: webhookEventId },
         data: {
           status: "COMPLETED",
           processedAt: new Date(),
@@ -155,21 +153,21 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ received: true });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Unknown error";
     console.error("Webhook error:", error);
 
-    // Mark webhook as failed
     if (webhookEventId) {
       await db.webhookEvent.update({
-        where: { id: webhookEventId! },
+        where: { id: webhookEventId },
         data: {
           status: "FAILED",
-          error: error.message || "Unknown error",
+          error: message,
         },
       }).catch((e) => console.error("Failed to update webhook status:", e));
     }
 
-    await sendAlert("Stripe Webhook 处理崩溃", error.message || "Unknown Error");
+    await sendAlert("Stripe Webhook 处理崩溃", message);
     return NextResponse.json(
       { error: "Webhook processing failed" },
       { status: 500 }

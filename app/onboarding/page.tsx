@@ -1,45 +1,36 @@
-import { auth } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/get-current-user";
+import { getCachedOnboardingMeta } from "@/lib/cached-queries";
 import OnboardingWizard from "./OnboardingWizard";
 
 export default async function OnboardingPage(
   props: { searchParams?: Promise<{ edit?: string }> }
 ) {
-  const searchParams = await props.searchParams;
-  const isEditMode = searchParams?.edit === "true";
+  const [searchParams, user, meta] = await Promise.all([
+    props.searchParams,
+    getCurrentUser(),
+    getCachedOnboardingMeta(),
+  ]);
 
-  const session = await auth();
-
-  if (!session?.user?.id) {
+  if (!user) {
     redirect("/login");
   }
 
-  // 检查用户是否已完成onboarding
-  const user = await db.user.findUnique({
-    where: { id: session.user.id as string },
-  });
-
-  if (user?.isOnboarded && !isEditMode) {
-    redirect("/dashboard");
+  if (user.isBanned || !user.isActive) {
+    redirect("/login?error=access_denied");
   }
 
-  // 加载兴趣列表
-  const interests = await db.interest.findMany({
-    orderBy: { name: "asc" },
-  });
-
-  // 加载问卷问题
-  const questions = await db.questionnaireQuestion.findMany({
-    orderBy: { order: "asc" },
-  });
+  const isEditMode = searchParams?.edit === "true";
+  if (user.isOnboarded && !isEditMode) {
+    redirect("/dashboard");
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
       <OnboardingWizard
-        interests={interests}
-        questions={questions}
-        userName={user?.name || ""}
+        interests={meta.interests}
+        questions={meta.questions}
+        userName={user.name || ""}
       />
     </div>
   );

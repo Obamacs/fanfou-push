@@ -1,5 +1,6 @@
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/get-current-user";
+import { getCachedRuntimeSettings } from "@/lib/cached-queries";
 import { calculateEventStatus } from "@/lib/event-utils";
 import { AttendButton } from "@/components/events/AttendButton";
 import { DeleteEventButton } from "@/components/events/DeleteEventButton";
@@ -22,96 +23,92 @@ interface EventDetailPageProps {
 }
 
 export default async function EventDetailPage({ params, searchParams }: EventDetailPageProps) {
-  const session = await auth();
-  const { id } = await params;
-  const { payment } = await searchParams;
+  const [{ id }, { payment }, currentUser, runtimeSettings] = await Promise.all([
+    params,
+    searchParams,
+    getCurrentUser(),
+    getCachedRuntimeSettings(),
+  ]);
+  const userId = currentUser?.id ?? null;
 
-  let event = await db.event.findUnique({
-    where: { id },
-    include: {
-      creator: { select: { id: true, name: true, avatarUrl: true } },
-      attendances: {
-        where: { status: { in: ["CONFIRMED", "PENDING", "WAITLISTED"] } },
-        include: { user: { select: { id: true, name: true, avatarUrl: true, gender: true, ageGroup: true } } },
-        orderBy: { joinedAt: "asc" },
+  const [eventRaw, pendingOrder] = await Promise.all([
+    db.event.findUnique({
+      where: { id },
+      include: {
+        creator: { select: { id: true, name: true, avatarUrl: true } },
+        attendances: {
+          where: { status: { in: ["CONFIRMED", "PENDING", "WAITLISTED"] } },
+          include: { user: { select: { id: true, name: true, avatarUrl: true, gender: true, ageGroup: true } } },
+          orderBy: { joinedAt: "asc" },
+        },
+        reviews: { where: { userId: userId || "anonymous" }, select: { id: true } },
+        _count: { select: { attendances: { where: { status: "CONFIRMED" } } } },
       },
-      reviews: { where: { userId: session?.user?.id || "anonymous" }, select: { id: true } },
-      _count: { select: { attendances: { where: { status: "CONFIRMED" } } } },
-    },
-  });
+    }),
+    userId
+      ? db.reservationOrder.findFirst({
+          where: {
+            eventId: id,
+            userId,
+            status: "PENDING",
+          },
+          select: {
+            orderCode: true,
+            amount: true,
+            platformFee: true,
+            depositFee: true,
+            couponCode: true,
+          },
+        })
+      : Promise.resolve(null),
+  ]);
 
-  if (!event) notFound();
+  if (!eventRaw) notFound();
 
-  // Compute the current status in memory instead of re-querying the DB.
-  // Persist any change in the background so it doesn't block rendering.
-  const calculatedStatus = calculateEventStatus(event.date);
+  let event = eventRaw;
+  const calculatedStatus = calculateEventStatus(event.date, event.status);
   if (calculatedStatus !== event.status) {
-    event = { ...event, status: calculatedStatus as typeof event.status };
+    event = { ...event, status: calculatedStatus };
     db.event
-      .update({ where: { id }, data: { status: calculatedStatus as any } })
+      .update({ where: { id }, data: { status: calculatedStatus } })
       .catch((err) => console.error(`[EventStatus] Failed to persist status for ${id}:`, err));
   }
 
-  // Load dynamic settings from database
-  const settingsRow = await db.appSettings.findUnique({
-    where: { key: "runtime_settings" },
-  });
-  let serviceFeeRate = 20; // Default 20%
-  if (settingsRow) {
-    try {
-      const parsed = JSON.parse(settingsRow.value);
-      if (typeof parsed.serviceFeeRate === "number") {
-        serviceFeeRate = parsed.serviceFeeRate;
-      }
-    } catch {}
-  }
-
-  const pendingOrder = session?.user?.id ? await db.reservationOrder.findFirst({
-    where: {
-      eventId: id,
-      userId: session.user.id,
-      status: "PENDING",
-    },
-    select: {
-      orderCode: true,
-      amount: true,
-      platformFee: true,
-      depositFee: true,
-      couponCode: true,
-    },
-  }) : null;
-
-  const isCreator = session?.user?.id === event.creatorId;
-  const isAdmin = session?.user?.role === "ADMIN";
+  const serviceFeeRate = runtimeSettings.serviceFeeRate;
+  const isCreator = userId !== null && userId === event.creatorId;
+  const isAdmin = currentUser?.role === "ADMIN";
   const isAttending = event.attendances.some(
-    (a) => a.userId === session?.user?.id && a.status !== "CANCELLED"
+    (a) => a.userId === userId && a.status !== "CANCELLED"
   );
-  const attendance = event.attendances.find((a) => a.userId === session?.user?.id);
+  const attendance = event.attendances.find((a) => a.userId === userId);
   const isFull = event._count.attendances >= event.maxAttendees && !isAttending;
   const colors = EVENT_TYPE_COLORS[event.type] || EVENT_TYPE_COLORS["其他"];
   const confirmedAttendees = event.attendances.filter((a) => a.status === "CONFIRMED");
   const waitlistedCount = event.attendances.filter((a) => a.status === "WAITLISTED").length;
   const hasReviewed = event.reviews.length > 0;
 
-  // Load existing ratings if the user attended
-  let initialRatings: Record<string, "YES" | "NO"> = {};
-  if (attendance?.status === "CONFIRMED" && session?.user?.id) {
-    const ratings = await db.rating.findMany({
-      where: {
-        eventId: id,
-        raterId: session.user.id,
-      },
-    });
-    ratings.forEach((r) => {
-      initialRatings[r.ratedUserId] = r.score === 1 ? "YES" : "NO";
-    });
-  }
+  const displayStatus = event.status;
+  const isPastEvent = displayStatus === "COMPLETED";
+  const isCancelled = displayStatus === "CANCELLED";
 
-  // Load orders for attendance management if admin or creator
-  const orders = (isCreator || isAdmin) ? await db.reservationOrder.findMany({
-    where: { eventId: id, status: "CONFIRMED" },
-    select: { userId: true, refundStatus: true },
-  }) : [];
+  const [ratings, orders] = await Promise.all([
+    isPastEvent && attendance?.status === "CONFIRMED" && userId
+      ? db.rating.findMany({
+          where: { eventId: id, raterId: userId },
+        })
+      : Promise.resolve([]),
+    isPastEvent && (isCreator || isAdmin)
+      ? db.reservationOrder.findMany({
+          where: { eventId: id, status: "CONFIRMED" },
+          select: { userId: true, refundStatus: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const initialRatings: Record<string, "YES" | "NO"> = {};
+  ratings.forEach((r) => {
+    initialRatings[r.ratedUserId] = r.score === 1 ? "YES" : "NO";
+  });
 
   const eventDate = new Date(event.date);
   const formattedDate = new Intl.DateTimeFormat("zh-CN", {
@@ -123,24 +120,24 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
 
   // Timeleft Reveal System Logic
   const now = new Date();
-  
+  const hasPro = Boolean(
+    currentUser &&
+      (currentUser.role === "ADMIN" ||
+        (currentUser.isPro && (!currentUser.proExpireAt || currentUser.proExpireAt > now)) ||
+        currentUser.subscriptionStatus === "ACTIVE")
+  );
+
   // 1. Address Reveal: 24 hours before event
   const revealTime = new Date(eventDate.getTime() - 24 * 60 * 60 * 1000);
   const isAddressRevealed = now >= revealTime || isCreator;
-  
+
   // 2. Attendee Reveal: At event start time
   const isAttendeeRevealed = now >= eventDate || isCreator;
-  
-  // ✅ FIX: Use the database status directly (which is now up-to-date)
-  // No longer using isPastEvent for status display - database is source of truth
-  const displayStatus = event.status;
+
   const displayStatusLabel =
     displayStatus === "UPCOMING" ? "即将开始" :
     displayStatus === "ONGOING" ? "进行中" :
     displayStatus === "COMPLETED" ? "已结束" : "已取消";
-
-  // For backward compatibility with UI logic that checks if event is past
-  const isPastEvent = displayStatus === "COMPLETED";
 
   return (
     <div className="min-h-screen bg-[#FFFAF8]">
@@ -172,7 +169,7 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
               fill
               className="object-cover"
               preload
-              sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+              sizes="(max-width: 896px) 100vw, 896px"
             />
           ) : (
             <div className={`w-full h-full flex items-center justify-center ${colors.bg}`}>
@@ -383,7 +380,7 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
             {confirmedAttendees.length > 0 ? (
               <div className="flex flex-wrap gap-4">
                 {confirmedAttendees.map((att) => {
-                  const isMe = session?.user?.id === att.userId;
+                  const isMe = userId === att.userId;
                   const showReal = isAttendeeRevealed || isMe;
                   const genderLabel = att.user.gender === "MALE" ? "男生" : att.user.gender === "FEMALE" ? "女生" : "神秘人";
                   
@@ -422,11 +419,11 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
         )}
 
         {/* Mutual Connect Section */}
-        {isPastEvent && attendance?.status === "CONFIRMED" && session?.user?.id && (
+        {isPastEvent && attendance?.status === "CONFIRMED" && userId && (
           <MutualConnect 
             eventId={event.id} 
             attendees={confirmedAttendees} 
-            currentUserId={session.user.id} 
+            currentUserId={userId} 
             initialRatings={initialRatings} 
           />
         )}
@@ -470,10 +467,10 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
               <DeleteEventButton eventId={event.id} />
             </>
           ) : (
-            session?.user && (
-              isPastEvent ? (
+            currentUser && (
+              isPastEvent || isCancelled ? (
                 <Button disabled className="w-full rounded-full bg-[#E8DCD8] text-white font-medium py-6 text-lg cursor-not-allowed">
-                  活动已结束
+                  {isCancelled ? "活动已取消" : "活动已结束"}
                 </Button>
               ) : (
                 <AttendButton
@@ -491,6 +488,14 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                   initialPlatformFee={pendingOrder?.platformFee}
                   initialDepositFee={pendingOrder?.depositFee}
                   initialCouponCode={pendingOrder?.couponCode}
+                  initialWechatQRCodeUrl={runtimeSettings.wechatQRCodeUrl}
+                  initialAlipayQRCodeUrl={runtimeSettings.alipayQRCodeUrl}
+                  initialUserBilling={{
+                    hasPro,
+                    refundMethod: (currentUser.refundMethod as "WECHAT" | "ALIPAY" | null) ?? null,
+                    refundAccount: currentUser.refundAccount ?? null,
+                    refundRealName: currentUser.refundRealName ?? null,
+                  }}
                 />
               )
             )

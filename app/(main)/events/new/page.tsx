@@ -1,5 +1,5 @@
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/get-current-user";
 import { EventForm } from "@/components/events/EventForm";
 import { redirect } from "next/navigation";
 import { Card } from "@/components/ui/card";
@@ -12,18 +12,12 @@ export default async function NewEventPage({
 }: {
   searchParams: Promise<{ matchId?: string }>;
 }) {
-  const session = await auth();
-
-  if (!session?.user) {
+  const user = await getCurrentUser();
+  if (!user) {
     redirect("/login");
   }
 
-  const user = await db.user.findUnique({
-    where: { id: session.user.id as string },
-    select: { canCreateEvents: true, role: true },
-  });
-
-  if (!user?.canCreateEvents && user?.role !== "ADMIN") {
+  if (!user.canCreateEvents && user.role !== "ADMIN") {
     return (
       <div className="min-h-screen bg-[#FFFAF8] flex items-center justify-center px-4">
         <div className="max-w-md w-full">
@@ -66,7 +60,7 @@ export default async function NewEventPage({
         },
       },
     });
-    if (!matchData?.members.some((m) => m.userId === session.user?.id)) {
+    if (!matchData?.members.some((m) => m.userId === user.id)) {
       redirect("/events");
     }
   }

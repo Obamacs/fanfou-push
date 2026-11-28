@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { requireAuth } from "@/lib/api-helpers";
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -7,45 +7,50 @@ export async function GET(
   { params }: { params: Promise<{ userId: string }> }
 ) {
   try {
-    const session = await auth();
-
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "未授权" }, { status: 401 });
-    }
+    const authResult = await requireAuth();
+    if (authResult.error) return authResult.error;
+    const currentUserId = authResult.userId;
 
     const { userId } = await params;
+    const afterParam = req.nextUrl.searchParams.get("after");
+    const afterDate = afterParam ? new Date(afterParam) : null;
+    const hasValidAfter = Boolean(afterDate && !Number.isNaN(afterDate.getTime()));
 
-    // Check if the other user exists
-    const otherUser = await db.user.findUnique({
-      where: { id: userId },
-      select: { id: true, name: true, avatarUrl: true },
-    });
+    const [otherUser, sharedEventsCount, rawMessages] = await Promise.all([
+      db.user.findUnique({
+        where: { id: userId },
+        select: { id: true, name: true, avatarUrl: true },
+      }),
+      db.event.count({
+        where: {
+          date: { lte: new Date() },
+          AND: [
+            { attendances: { some: { userId: currentUserId, status: "CONFIRMED" } } },
+            { attendances: { some: { userId, status: "CONFIRMED" } } },
+          ],
+        },
+      }),
+      db.directMessage.findMany({
+        where: {
+          OR: [
+            { senderId: currentUserId, receiverId: userId },
+            { senderId: userId, receiverId: currentUserId },
+          ],
+          ...(hasValidAfter && afterDate ? { createdAt: { gt: afterDate } } : {}),
+        },
+        include: {
+          sender: {
+            select: { id: true, name: true, avatarUrl: true },
+          },
+        },
+        orderBy: { createdAt: hasValidAfter ? "asc" : "desc" },
+        take: 50,
+      }),
+    ]);
 
     if (!otherUser) {
-      return NextResponse.json(
-        { error: "用户不存在" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "用户不存在" }, { status: 404 });
     }
-
-    // Timeleft Chat Gatekeeping: Check if they share a started event
-    const sharedEventsCount = await db.event.count({
-      where: {
-        date: { lte: new Date() }, // Event has started
-        AND: [
-          {
-            attendances: {
-              some: { userId: session.user.id, status: "CONFIRMED" }
-            }
-          },
-          {
-            attendances: {
-              some: { userId: userId, status: "CONFIRMED" }
-            }
-          }
-        ]
-      }
-    });
 
     if (sharedEventsCount === 0) {
       return NextResponse.json(
@@ -54,41 +59,27 @@ export async function GET(
       );
     }
 
-    // Get all messages between the two users
-    const messages = await db.directMessage.findMany({
-      where: {
-        OR: [
-          {
-            senderId: session.user.id,
-            receiverId: userId,
-          },
-          {
-            senderId: userId,
-            receiverId: session.user.id,
-          },
-        ],
-      },
-      include: {
-        sender: {
-          select: { id: true, name: true, avatarUrl: true },
-        },
-      },
-      orderBy: { createdAt: "asc" },
-    });
+    const messages = hasValidAfter ? rawMessages : [...rawMessages].reverse();
 
-    // Mark all received messages as read
-    await db.directMessage.updateMany({
-      where: {
-        senderId: userId,
-        receiverId: session.user.id,
-        isRead: false,
-      },
-      data: { isRead: true },
-    });
+    const hasUnreadFromPartner = messages.some(
+      (m) => m.senderId === userId && !m.isRead
+    );
+
+    if (hasUnreadFromPartner) {
+      await db.directMessage.updateMany({
+        where: {
+          senderId: userId,
+          receiverId: currentUserId,
+          isRead: false,
+        },
+        data: { isRead: true },
+      });
+    }
 
     return NextResponse.json({
       otherUser,
       messages,
+      incremental: hasValidAfter,
     });
   } catch (error) {
     console.error("Messages fetch error:", error);

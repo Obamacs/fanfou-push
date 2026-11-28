@@ -15,7 +15,11 @@ async function Navbar() {
 
   const user = await getCurrentUser();
 
-  if (user && !user.isOnboarded) {
+  if (!user || user.isBanned || !user.isActive) {
+    redirect("/login?error=access_denied");
+  }
+
+  if (!user.isOnboarded) {
     redirect("/onboarding");
   }
 

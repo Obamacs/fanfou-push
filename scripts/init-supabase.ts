@@ -23,7 +23,7 @@ async function initBucket() {
     }
 
     console.log("📦 创建 avatars bucket...");
-    const { data, error } = await supabase.storage.createBucket("avatars", {
+    const { error } = await supabase.storage.createBucket("avatars", {
       public: true,
       fileSizeLimit: 10485760, // 10MB
     });

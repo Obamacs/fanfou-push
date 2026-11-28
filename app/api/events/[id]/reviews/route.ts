@@ -56,7 +56,7 @@ export async function POST(
     const { score, comment } = await req.json();
 
     // 2. 数据校验：强类型拦截
-    if (typeof score !== "number" || score < 1 || score > 5) {
+    if (typeof score !== "number" || !Number.isInteger(score) || score < 1 || score > 5) {
       return NextResponse.json({ error: "评分必须在 1 到 5 星之间" }, { status: 400 });
     }
 

@@ -81,7 +81,14 @@ export async function getValidCoupons(userId: string) {
   });
 }
 
-// 使用券报名活动
+export class CouponRedemptionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CouponRedemptionError";
+  }
+}
+
+// 使用券报名免费/免押金活动（收费活动须走 /api/events/[id]/reserve 支付押金流程）
 export async function redeemCouponForEvent(
   userId: string,
   couponCode: string,
@@ -89,67 +96,78 @@ export async function redeemCouponForEvent(
 ) {
   const now = new Date();
 
-  // 事务性安全更新与串行校验：使用券 + 确认报名
   return db.$transaction(async (tx) => {
-    // 1. 验证券（在事务内重新查询以防止竞态条件并发防刷）
+    // 1. Lock the Event row to serialize capacity checks and prevent overselling
+    await tx.$queryRaw`SELECT id FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
+
+    const event = await tx.event.findUnique({
+      where: { id: eventId },
+      include: {
+        _count: {
+          select: { attendances: { where: { status: "CONFIRMED" } } },
+        },
+      },
+    });
+
+    if (!event) {
+      throw new CouponRedemptionError("活动不存在");
+    }
+
+    if (event.status !== "UPCOMING") {
+      throw new CouponRedemptionError("该活动已无法报名");
+    }
+
+    if (event.date <= now) {
+      throw new CouponRedemptionError("该活动已开始或已结束");
+    }
+
+    if (event.priceAmount > 0) {
+      throw new CouponRedemptionError("需支付保证金的活动请在报名弹窗中使用优惠券");
+    }
+
+    if (event._count.attendances >= event.maxAttendees) {
+      throw new CouponRedemptionError("活动人数已满");
+    }
+
+    // 2. Check existing attendance
+    const existing = await tx.eventAttendance.findUnique({
+      where: {
+        eventId_userId: { eventId, userId },
+      },
+    });
+
+    if (existing && (existing.status === "CONFIRMED" || existing.status === "PENDING")) {
+      throw new CouponRedemptionError("你已报名此活动");
+    }
+
+    // 3. Validate coupon ownership & atomically claim it
     const coupon = await tx.freeCoupon.findUnique({
       where: { code: couponCode },
     });
 
     if (!coupon) {
-      throw new Error("券码不存在");
+      throw new CouponRedemptionError("券码不存在");
     }
 
     if (coupon.userId !== userId) {
-      throw new Error("该券不属于你");
+      throw new CouponRedemptionError("该券不属于你");
     }
 
     if (coupon.isUsed) {
-      throw new Error("该券已被使用");
+      throw new CouponRedemptionError("该券已被使用");
     }
 
     if (coupon.expiresAt < now) {
-      throw new Error("该券已过期");
+      throw new CouponRedemptionError("该券已过期");
     }
 
-    // 2. 验证活动（在事务内校验）
-    const event = await tx.event.findUnique({
-      where: { id: eventId },
-    });
-
-    if (!event) {
-      throw new Error("活动不存在");
-    }
-
-    if (event.status !== "UPCOMING") {
-      throw new Error("该活动已无法报名");
-    }
-
-    if (event.date <= now) {
-      throw new Error("该活动已开始或已结束");
-    }
-
-    if (event.priceAmount <= 0) {
-      throw new Error("免费活动无需使用预约金代付券");
-    }
-
-    // 3. 检查是否已报名
-    const existing = await tx.eventAttendance.findUnique({
+    const claimed = await tx.freeCoupon.updateMany({
       where: {
-        eventId_userId: {
-          eventId,
-          userId,
-        },
+        id: coupon.id,
+        userId,
+        isUsed: false,
+        expiresAt: { gt: now },
       },
-    });
-
-    if (existing && (existing.status === "CONFIRMED" || existing.status === "PENDING")) {
-      throw new Error("你已报名此活动");
-    }
-
-    // 4. 执行状态更新
-    const updatedCoupon = await tx.freeCoupon.update({
-      where: { id: coupon.id },
       data: {
         isUsed: true,
         usedAt: now,
@@ -157,13 +175,18 @@ export async function redeemCouponForEvent(
       },
     });
 
-    // 5. 执行报名
+    if (claimed.count !== 1) {
+      throw new CouponRedemptionError("该券已被使用或已过期");
+    }
+
+    const updatedCoupon = await tx.freeCoupon.findUnique({
+      where: { id: coupon.id },
+    });
+
+    // 4. Confirm attendance
     const attendance = await tx.eventAttendance.upsert({
       where: {
-        eventId_userId: {
-          eventId,
-          userId,
-        },
+        eventId_userId: { eventId, userId },
       },
       create: {
         eventId,
@@ -201,7 +224,6 @@ export async function issueAdminCoupon(
     retries++;
   }
 
-  // 确保欢迎词带有 [专属赠券] 前缀，便于前端渲染出奢华紫色的特定标识
   const cleanWelcomeText = welcomeText.trim().startsWith("[专属赠券]")
     ? welcomeText.trim()
     : `[专属赠券] ${welcomeText.trim()}`;
@@ -212,7 +234,7 @@ export async function issueAdminCoupon(
       userId,
       welcomeText: cleanWelcomeText,
       expiresAt,
-      reason: "REGISTER", // 使用已有的 REGISTER 枚举，确保不需要数据库迁移，百分之百兼容安全
+      reason: "REGISTER",
     },
   });
 }
@@ -234,7 +256,6 @@ export async function validateInviteCode(code: string, newUserId?: string) {
     return { valid: false, error: "不能使用自己的邀请码" };
   }
 
-  // 验证用户是否已使用过邀请码（每个用户只能被邀请一次）
   if (newUserId) {
     const existingUsage = await db.inviteCodeUsage.findUnique({
       where: { newUserId },
@@ -246,4 +267,3 @@ export async function validateInviteCode(code: string, newUserId?: string) {
 
   return { valid: true, invite };
 }
-

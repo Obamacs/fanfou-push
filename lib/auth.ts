@@ -61,7 +61,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           where: { email: emailClean },
         });
 
-        if (!user || !user.passwordHash) {
+        if (!user || !user.passwordHash || user.isBanned || !user.isActive) {
           return null;
         }
 
@@ -95,33 +95,34 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
 
         const emailClean = (credentials.email as string).toLowerCase().trim();
-        const verToken = await db.verificationToken.findUnique({
-          where: { token: hashToken(credentials.token as string) },
+        const tokenHash = hashToken(credentials.token as string);
+
+        // Atomic single-use token claim: prevents race conditions and unhandled P2025
+        const deleted = await db.verificationToken.deleteMany({
+          where: {
+            token: tokenHash,
+            identifier: emailClean,
+            expires: { gt: new Date() },
+          },
         });
 
-        if (!verToken || verToken.identifier !== emailClean) {
+        if (deleted.count !== 1) {
           return null;
         }
-
-        if (verToken.expires < new Date()) {
-          // 删除过期的 token
-          await db.verificationToken.delete({
-            where: { token: hashToken(credentials.token as string) },
-          }).catch(() => {});
-          return null;
-        }
-
-        // 删除 token（一次性使用）
-        await db.verificationToken.delete({
-          where: { token: hashToken(credentials.token as string) },
-        });
 
         const user = await db.user.findUnique({
-          where: { email: verToken.identifier },
+          where: { email: emailClean },
         });
 
-        if (!user) {
+        if (!user || user.isBanned || !user.isActive) {
           return null;
+        }
+
+        if (!user.emailVerified) {
+          await db.user.update({
+            where: { id: user.id },
+            data: { emailVerified: new Date() },
+          }).catch(() => {});
         }
 
         return {

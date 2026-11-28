@@ -1,7 +1,19 @@
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { requireAuth } from "@/lib/api-helpers";
+import { getCachedRuntimeSettings } from "@/lib/cached-queries";
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
+
+const SYSTEM_PROMO_CODES = ["MEAL2026", "WELCOME", "TIMELEFT", "FANFOU"];
+
+class ReserveBusinessError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "ReserveBusinessError";
+    this.status = status;
+  }
+}
 
 async function generateUniqueOrderCode(): Promise<string> {
   let attempts = 0;
@@ -9,6 +21,7 @@ async function generateUniqueOrderCode(): Promise<string> {
     const code = `MM${Math.floor(100000 + Math.random() * 900000)}`;
     const existing = await db.reservationOrder.findUnique({
       where: { orderCode: code },
+      select: { id: true },
     });
     if (!existing) {
       return code;
@@ -23,14 +36,12 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id: eventId } = await params;
-    const session = await auth();
-
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "未授权" }, { status: 401 });
-    }
-
-    const userId = session.user.id as string;
+    const [{ id: eventId }, authResult] = await Promise.all([
+      params,
+      requireAuth(),
+    ]);
+    if (authResult.error) return authResult.error;
+    const userId = authResult.userId;
 
     let couponCode: string | null = null;
     let refundMethod: string | null = null;
@@ -38,79 +49,76 @@ export async function POST(
     let refundRealName: string | null = null;
     try {
       const body = await req.json();
-      if (body?.couponCode) {
-        couponCode = (body.couponCode as string).trim().toUpperCase();
+      if (typeof body?.couponCode === "string" && body.couponCode.trim()) {
+        couponCode = body.couponCode.trim().toUpperCase();
       }
-      if (body?.refundMethod) {
-        refundMethod = (body.refundMethod as string).trim().toUpperCase();
+      if (typeof body?.refundMethod === "string" && body.refundMethod.trim()) {
+        refundMethod = body.refundMethod.trim().toUpperCase();
       }
-      if (body?.refundAccount) {
-        refundAccount = (body.refundAccount as string).trim();
+      if (typeof body?.refundAccount === "string" && body.refundAccount.trim()) {
+        refundAccount = body.refundAccount.trim();
       }
-      if (body?.refundRealName) {
-        refundRealName = (body.refundRealName as string).trim();
+      if (typeof body?.refundRealName === "string" && body.refundRealName.trim()) {
+        refundRealName = body.refundRealName.trim();
       }
     } catch {
-      // Body might be empty, ignore
+      // Body might be empty
     }
 
-    // Fetch event
-    const event = await db.event.findUnique({
-      where: { id: eventId },
-      include: {
-        _count: {
-          select: {
-            attendances: {
-              where: { status: "CONFIRMED" },
-            },
+    if (refundAccount && refundAccount.length > 100) {
+      return NextResponse.json({ error: "退款账号长度不能超过100字" }, { status: 400 });
+    }
+    if (refundRealName && refundRealName.length > 50) {
+      return NextResponse.json({ error: "真实姓名长度不能超过50字" }, { status: 400 });
+    }
+
+    const [event, existingAttendance, runtimeSettings, user] = await Promise.all([
+      db.event.findUnique({
+        where: { id: eventId },
+        include: {
+          _count: {
+            select: { attendances: { where: { status: "CONFIRMED" } } },
           },
         },
-      },
-    });
+      }),
+      db.eventAttendance.findUnique({
+        where: { eventId_userId: { eventId, userId } },
+        select: { status: true },
+      }),
+      getCachedRuntimeSettings(),
+      db.user.findUnique({
+        where: { id: userId },
+        select: {
+          role: true,
+          isPro: true,
+          proExpireAt: true,
+          subscriptionStatus: true,
+          refundMethod: true,
+          refundAccount: true,
+          refundRealName: true,
+        },
+      }),
+    ]);
 
     if (!event) {
       return NextResponse.json({ error: "活动不存在" }, { status: 404 });
     }
 
-    // Check if event is joinable
     if (event.status !== "UPCOMING") {
-      return NextResponse.json(
-        { error: "该活动已无法报名" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "该活动已无法报名" }, { status: 400 });
     }
 
     const now = new Date();
     if (event.date <= now) {
-      return NextResponse.json(
-        { error: "该活动已开始或已结束" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "该活动已开始或已结束" }, { status: 400 });
     }
 
-    // Check if creator
     if (event.creatorId === userId) {
-      return NextResponse.json(
-        { error: "活动发起人无需报名" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "活动发起人无需报名" }, { status: 400 });
     }
-
-    // Check if already attending (CONFIRMED or WAITLISTED)
-    const existingAttendance = await db.eventAttendance.findUnique({
-      where: {
-        eventId_userId: {
-          eventId,
-          userId,
-        },
-      },
-    });
 
     if (existingAttendance && existingAttendance.status === "CONFIRMED") {
-      return NextResponse.json(
-        { error: "你已报名且确认此活动" },
-        { status: 409 }
-      );
+      return NextResponse.json({ error: "你已报名且确认此活动" }, { status: 409 });
     }
 
     if (event._count.attendances >= event.maxAttendees) {
@@ -120,34 +128,6 @@ export async function POST(
       );
     }
 
-    // Load dynamic settings
-    const settingsRow = await db.appSettings.findUnique({
-      where: { key: "runtime_settings" },
-    });
-    let serviceFeeRate = 20; // 默认 20%
-    if (settingsRow) {
-      try {
-        const parsed = JSON.parse(settingsRow.value);
-        if (typeof parsed.serviceFeeRate === "number") {
-          serviceFeeRate = parsed.serviceFeeRate;
-        }
-      } catch {}
-    }
-
-    // Check if user is Pro subscriber and fetch existing refund details
-    const user = await db.user.findUnique({
-      where: { id: userId },
-      select: {
-        isPro: true,
-        subscriptionStatus: true,
-        refundMethod: true,
-        refundAccount: true,
-        refundRealName: true,
-      },
-    });
-    const isPro = user?.isPro || user?.subscriptionStatus === "ACTIVE";
-
-    // Validate refund details if there is an attendance deposit (priceAmount > 0)
     const currentRefundMethod = refundMethod || user?.refundMethod;
     const currentRefundAccount = refundAccount || user?.refundAccount;
     const currentRefundRealName = refundRealName || user?.refundRealName;
@@ -167,7 +147,11 @@ export async function POST(
       }
     }
 
-    // Dynamic fee mapping
+    const isPro =
+      user?.role === "ADMIN" ||
+      (Boolean(user?.isPro) && (!user?.proExpireAt || user.proExpireAt > now)) ||
+      user?.subscriptionStatus === "ACTIVE";
+
     const BUDGET_REFERENCE_PRICES: Record<string, number> = {
       "经济实惠 (￥50-100/人)": 75,
       "中端品质 (￥100-200/人)": 150,
@@ -176,173 +160,129 @@ export async function POST(
     };
     const refSpend = event.estimatedSpend || "中端品质 (￥100-200/人)";
     const refPrice = BUDGET_REFERENCE_PRICES[refSpend] || 150;
+    const defaultPlatformFee = Math.round(refPrice * (runtimeSettings.serviceFeeRate / 100));
 
-    let platformFee = Math.round(refPrice * (serviceFeeRate / 100)); // 按比例动态计算服务费
-    let isInviteUsed = false;
-
-    if (isPro) {
-      platformFee = 0; // 月度订阅（99元/月）用户免收活动组织费
-    } else if (couponCode) {
-      const SYSTEM_PROMO_CODES = ["MEAL2026", "WELCOME", "TIMELEFT", "FANFOU"];
-      const trimmedCode = couponCode.trim().toUpperCase();
-
-      if (SYSTEM_PROMO_CODES.includes(trimmedCode)) {
-        // Each user may redeem a system promo code at most once (across any
-        // non-cancelled order) — these codes are unlimited-supply strings,
-        // so per-user tracking is the only cap available without a coupon record.
-        const priorPromoUse = await db.reservationOrder.findFirst({
-          where: {
-            userId,
-            couponCode: { in: SYSTEM_PROMO_CODES },
-            status: { not: "CANCELLED" },
-          },
-        });
-        if (priorPromoUse) {
-          return NextResponse.json(
-            { error: "该优惠码每人仅可使用一次，您已使用过" },
-            { status: 400 }
-          );
-        }
-        platformFee = 0; // 官方营销特权礼包码免收活动组织费
-        isInviteUsed = true; // 标记为 invite 逻辑以绕过 FreeCoupon 占用锁定
-      } else {
-        // 1. 尝试匹配免费券
-        const coupon = await db.freeCoupon.findUnique({
-          where: { code: couponCode },
-        });
-
-        if (coupon) {
-          if (coupon.userId !== userId) {
-            return NextResponse.json({ error: "此优惠券不属于您" }, { status: 400 });
-          }
-          if (coupon.isUsed) {
-            return NextResponse.json({ error: "此优惠券已被使用" }, { status: 400 });
-          }
-          if (coupon.expiresAt < now) {
-            return NextResponse.json({ error: "此优惠券已过期" }, { status: 400 });
-          }
-
-          platformFee = 0; // 优惠券免收活动组织费
-        } else {
-          // 2. 尝试匹配好友邀请码 (6位大写字母数字)
-          const { validateInviteCode } = await import("@/lib/coupon");
-          const validation = await validateInviteCode(couponCode, userId);
-
-          if (!validation.valid) {
-            return NextResponse.json({ error: validation.error }, { status: 400 });
-          }
-
-          platformFee = 0; // 邀请码免收活动组织费
-          isInviteUsed = true;
-        }
-      }
-    }
-
-    const depositFee = event.priceAmount; // 第二笔费用：出席押金/预付餐费
-    const totalAmount = platformFee + depositFee;
-
-    // Find if there is an existing pending order, if so, delete it so we can issue a fresh one
-    const existingOrder = await db.reservationOrder.findFirst({
-      where: {
-        userId,
-        eventId,
-        status: "PENDING",
-      },
-    });
-
-    // Generate unique order code
     const orderCode = await generateUniqueOrderCode();
 
-    // Create reservation order and set event attendance to PENDING in a transaction
     const [order, attendance] = await db.$transaction(async (tx) => {
-      // 1. Double check coupon/invite validation inside transaction to prevent TOCTOU race conditions
-      if (platformFee === 0 && couponCode && !isInviteUsed) {
-        const coupon = await tx.freeCoupon.findUnique({
-          where: { code: couponCode.trim().toUpperCase() },
-        });
+      // 1. Lock Event row to serialize capacity & reservation checks
+      await tx.$queryRaw`SELECT id FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
 
-        if (!coupon) {
-          throw new Error("优惠券不存在，请检查后重试");
-        }
-        if (coupon.userId !== userId) {
-          throw new Error("此优惠券不属于您");
-        }
-        if (coupon.isUsed) {
-          throw new Error("此优惠券已被使用");
-        }
-        if (coupon.expiresAt < now) {
-          throw new Error("此优惠券已过期");
-        }
+      const confirmedCount = await tx.eventAttendance.count({
+        where: { eventId, status: "CONFIRMED" },
+      });
+      if (confirmedCount >= event.maxAttendees) {
+        throw new ReserveBusinessError("活动人数已满，无法申请付款通道", 400);
+      }
 
-        // Lock the coupon immediately inside the transaction
-        await tx.freeCoupon.update({
-          where: { id: coupon.id },
-          data: {
-            isUsed: true,
-            usedAt: new Date(),
-            usedForEventId: eventId,
-          },
-        });
-      } else if (platformFee === 0 && couponCode && isInviteUsed) {
-        // Double check invite code system limits inside transaction
-        const SYSTEM_PROMO_CODES = ["MEAL2026", "WELCOME", "TIMELEFT", "FANFOU"];
-        const trimmedCode = couponCode.trim().toUpperCase();
-        if (SYSTEM_PROMO_CODES.includes(trimmedCode)) {
+      // 2. Release any existing PENDING order for this (userId, eventId) FIRST
+      //    so retrying with the same coupon works cleanly instead of deadlocking.
+      const existingPendingOrders = await tx.reservationOrder.findMany({
+        where: { userId, eventId, status: "PENDING" },
+        select: { id: true, couponCode: true },
+      });
+
+      for (const prev of existingPendingOrders) {
+        if (prev.couponCode) {
+          await tx.freeCoupon.updateMany({
+            where: {
+              code: prev.couponCode,
+              usedForEventId: eventId,
+            },
+            data: {
+              isUsed: false,
+              usedAt: null,
+              usedForEventId: null,
+            },
+          });
+        }
+        await tx.reservationOrder.delete({ where: { id: prev.id } });
+      }
+
+      // 3. Validate and atomically claim any coupon or invite code
+      let platformFee = defaultPlatformFee;
+      let appliedCouponCode: string | null = null;
+
+      if (isPro) {
+        platformFee = 0;
+      } else if (couponCode) {
+        if (SYSTEM_PROMO_CODES.includes(couponCode)) {
           const priorPromoUse = await tx.reservationOrder.findFirst({
             where: {
               userId,
               couponCode: { in: SYSTEM_PROMO_CODES },
               status: { not: "CANCELLED" },
             },
+            select: { id: true },
           });
           if (priorPromoUse) {
-            throw new Error("该优惠码每人仅可使用一次，您已使用过");
+            throw new ReserveBusinessError("该优惠码每人仅可使用一次，您已使用过", 400);
           }
+          platformFee = 0;
+          appliedCouponCode = couponCode;
         } else {
-          const invite = await tx.inviteCode.findUnique({
-            where: { code: trimmedCode },
+          const coupon = await tx.freeCoupon.findUnique({
+            where: { code: couponCode },
           });
-          if (!invite) {
-            throw new Error("邀请码不存在，请检查后重试");
-          }
-          if (!invite.isActive) {
-            throw new Error("该邀请码已失效");
-          }
-          if (invite.ownerId === userId) {
-            throw new Error("不能使用自己的邀请码");
-          }
-          const existingUsage = await tx.inviteCodeUsage.findUnique({
-            where: { newUserId: userId },
-          });
-          if (existingUsage) {
-            throw new Error("您已使用过邀请码，无法重复使用邀请码");
-          }
-        }
-      }
 
-      // 2. If there is an existing pending order, delete it and restore its coupon
-      if (existingOrder) {
-        if (existingOrder.couponCode) {
-          const isPrevFreeCoupon = await tx.freeCoupon.findUnique({
-            where: { code: existingOrder.couponCode },
-          });
-          if (isPrevFreeCoupon) {
-            await tx.freeCoupon.update({
-              where: { code: existingOrder.couponCode },
-              data: {
+          if (coupon) {
+            if (coupon.userId !== userId) {
+              throw new ReserveBusinessError("此优惠券不属于您", 400);
+            }
+            if (coupon.isUsed) {
+              throw new ReserveBusinessError("此优惠券已被使用", 400);
+            }
+            if (coupon.expiresAt < now) {
+              throw new ReserveBusinessError("此优惠券已过期", 400);
+            }
+
+            const claimed = await tx.freeCoupon.updateMany({
+              where: {
+                id: coupon.id,
+                userId,
                 isUsed: false,
-                usedAt: null,
-                usedForEventId: null,
+                expiresAt: { gt: now },
+              },
+              data: {
+                isUsed: true,
+                usedAt: now,
+                usedForEventId: eventId,
               },
             });
+
+            if (claimed.count !== 1) {
+              throw new ReserveBusinessError("此优惠券已被使用", 400);
+            }
+
+            platformFee = 0;
+            appliedCouponCode = couponCode;
+          } else {
+            const invite = await tx.inviteCode.findUnique({
+              where: { code: couponCode },
+            });
+            if (!invite) {
+              throw new ReserveBusinessError("优惠券码或邀请码不存在，请检查后重试", 400);
+            }
+            if (!invite.isActive) {
+              throw new ReserveBusinessError("该邀请码已失效", 400);
+            }
+            if (invite.ownerId === userId) {
+              throw new ReserveBusinessError("不能使用自己的邀请码", 400);
+            }
+            const existingUsage = await tx.inviteCodeUsage.findUnique({
+              where: { newUserId: userId },
+              select: { id: true },
+            });
+            if (existingUsage) {
+              throw new ReserveBusinessError("您已使用过邀请码，无法重复使用邀请码", 400);
+            }
+            platformFee = 0;
+            appliedCouponCode = couponCode;
           }
         }
-        await tx.reservationOrder.delete({
-          where: { id: existingOrder.id },
-        });
       }
 
-      // 3. Update User refund info if provided
+      // 4. Update User refund info if provided
       if (refundMethod || refundAccount || refundRealName) {
         await tx.user.update({
           where: { id: userId },
@@ -354,7 +294,10 @@ export async function POST(
         });
       }
 
-      // 4. Create the reservation order
+      const depositFee = event.priceAmount;
+      const totalAmount = platformFee + depositFee;
+
+      // 5. Create the reservation order
       const newOrder = await tx.reservationOrder.create({
         data: {
           userId,
@@ -363,18 +306,15 @@ export async function POST(
           amount: totalAmount,
           platformFee,
           depositFee,
-          couponCode: platformFee === 0 && couponCode ? couponCode : null,
+          couponCode: appliedCouponCode,
           status: "PENDING",
         },
       });
 
-      // 5. Upsert the event attendance
+      // 6. Upsert the event attendance
       const newAttendance = await tx.eventAttendance.upsert({
         where: {
-          eventId_userId: {
-            eventId,
-            userId,
-          },
+          eventId_userId: { eventId, userId },
         },
         create: {
           eventId,
@@ -399,19 +339,12 @@ export async function POST(
     });
   } catch (error) {
     console.error("Reserve error:", error);
-    const message = error instanceof Error ? error.message : "创建预订失败";
-    const isValidationError = error instanceof Error && (
-      message.includes("不属于您") ||
-      message.includes("已被使用") ||
-      message.includes("已过期") ||
-      message.includes("不存在") ||
-      message.includes("已失效") ||
-      message.includes("不能使用") ||
-      message.includes("重复使用")
-    );
+    if (error instanceof ReserveBusinessError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     return NextResponse.json(
-      { error: message },
-      { status: isValidationError ? 400 : 500 }
+      { error: "创建预订失败，请稍后重试" },
+      { status: 500 }
     );
   }
 }

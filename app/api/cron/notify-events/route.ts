@@ -1,114 +1,115 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { assertCronAuthorized } from "@/lib/cron-auth";
 import { sendEventRevealEmail, sendEventReminderEmail } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
+async function sendInChunks<T>(items: T[], chunkSize: number, worker: (item: T) => Promise<void>) {
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const chunk = items.slice(i, i + chunkSize);
+    await Promise.all(chunk.map(worker));
+  }
+}
+
 export async function GET(request: Request) {
-  // Check authorization header. Fail closed: an unset CRON_SECRET must not
-  // leave this route open to the public.
-  if (!process.env.CRON_SECRET) {
-    console.error("CRON_SECRET is not configured; refusing request");
-    return NextResponse.json({ error: "Not configured" }, { status: 500 });
-  }
-  const authHeader = request.headers.get("authorization");
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const unauthorized = assertCronAuthorized(request);
+  if (unauthorized) return unauthorized;
 
   try {
     const now = new Date();
-    const appUrl = process.env.NEXTAUTH_URL || "https://meal-meet.com";
-    
-    // 1. Process 24h Reveals
+    const appUrl = (process.env.NEXTAUTH_URL || "https://meal-meet.com").replace(/\/$/, "");
     const in24Hours = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-    const eventsToReveal = await db.event.findMany({
-      where: {
-        status: "UPCOMING",
-        notified24h: false,
-        date: {
-          lte: in24Hours,
-          gt: now, // still in the future
-        },
-      },
-      select: {
-        id: true,
-        title: true,
-        address: true,
-        city: true,
-        attendances: {
-          where: { status: "CONFIRMED" },
-          select: { user: { select: { email: true, name: true } } },
-        },
-      },
-    });
+    const in3Hours = new Date(now.getTime() + 3 * 60 * 60 * 1000);
 
-    await Promise.all(
-      eventsToReveal.flatMap((event) =>
-        event.attendances.map((att) =>
-          sendEventRevealEmail(
-            att.user.email,
-            att.user.name,
-            event.title,
-            event.address || event.city,
-            `${appUrl}/events/${event.id}`
-          )
-        )
-      )
-    );
+    const [eventsToReveal, eventsToRemind] = await Promise.all([
+      db.event.findMany({
+        where: {
+          status: "UPCOMING",
+          notified24h: false,
+          date: { lte: in24Hours, gt: now },
+        },
+        select: {
+          id: true,
+          title: true,
+          address: true,
+          city: true,
+          attendances: {
+            where: { status: "CONFIRMED" },
+            select: { user: { select: { email: true, name: true } } },
+          },
+        },
+      }),
+      db.event.findMany({
+        where: {
+          status: "UPCOMING",
+          notified3h: false,
+          date: { lte: in3Hours, gt: now },
+        },
+        select: {
+          id: true,
+          title: true,
+          attendances: {
+            where: { status: "CONFIRMED" },
+            select: { user: { select: { email: true, name: true } } },
+          },
+        },
+      }),
+    ]);
 
-    if (eventsToReveal.length > 0) {
-      await db.event.updateMany({
-        where: { id: { in: eventsToReveal.map((e) => e.id) } },
+    // Atomically claim events before sending to avoid duplicate emails on overlapping cron runs
+    const claimedRevealEvents: typeof eventsToReveal = [];
+    for (const ev of eventsToReveal) {
+      const claimed = await db.event.updateMany({
+        where: { id: ev.id, notified24h: false },
         data: { notified24h: true },
       });
+      if (claimed.count === 1) {
+        claimedRevealEvents.push(ev);
+      }
     }
 
-    // 2. Process 3h Reminders
-    const in3Hours = new Date(now.getTime() + 3 * 60 * 60 * 1000);
-    const eventsToRemind = await db.event.findMany({
-      where: {
-        status: "UPCOMING",
-        notified3h: false,
-        date: {
-          lte: in3Hours,
-          gt: now, // still in the future
-        },
-      },
-      select: {
-        id: true,
-        title: true,
-        attendances: {
-          where: { status: "CONFIRMED" },
-          select: { user: { select: { email: true, name: true } } },
-        },
-      },
-    });
-
-    await Promise.all(
-      eventsToRemind.flatMap((event) =>
-        event.attendances.map((att) =>
-          sendEventReminderEmail(
-            att.user.email,
-            att.user.name,
-            event.title,
-            `${appUrl}/events/${event.id}`
-          )
-        )
-      )
-    );
-
-    if (eventsToRemind.length > 0) {
-      await db.event.updateMany({
-        where: { id: { in: eventsToRemind.map((e) => e.id) } },
+    const claimedRemindEvents: typeof eventsToRemind = [];
+    for (const ev of eventsToRemind) {
+      const claimed = await db.event.updateMany({
+        where: { id: ev.id, notified3h: false },
         data: { notified3h: true },
       });
+      if (claimed.count === 1) {
+        claimedRemindEvents.push(ev);
+      }
     }
+
+    const revealJobs = claimedRevealEvents.flatMap((event) =>
+      event.attendances.map((att) => ({
+        email: att.user.email,
+        name: att.user.name,
+        title: event.title,
+        location: event.address || event.city,
+        url: `${appUrl}/events/${event.id}`,
+      }))
+    );
+
+    const remindJobs = claimedRemindEvents.flatMap((event) =>
+      event.attendances.map((att) => ({
+        email: att.user.email,
+        name: att.user.name,
+        title: event.title,
+        url: `${appUrl}/events/${event.id}`,
+      }))
+    );
+
+    await sendInChunks(revealJobs, 5, (job) =>
+      sendEventRevealEmail(job.email, job.name, job.title, job.location, job.url)
+    );
+    await sendInChunks(remindJobs, 5, (job) =>
+      sendEventReminderEmail(job.email, job.name, job.title, job.url)
+    );
 
     return NextResponse.json({
       success: true,
-      revealedEvents: eventsToReveal.length,
-      remindedEvents: eventsToRemind.length,
+      revealedEvents: claimedRevealEvents.length,
+      remindedEvents: claimedRemindEvents.length,
     });
   } catch (error) {
     console.error("Error in notify-events cron:", error);

@@ -94,7 +94,12 @@ export function ManageAttendance({ eventId, attendees, orders }: ManageAttendanc
               </div>
 
               <div className="flex gap-2">
-                {refundStatus === "ELIGIBLE" || refundStatus === "REFUNDED" ? (
+                {refundStatus === "REFUNDED" ? (
+                  <div className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-emerald-50 text-emerald-600 rounded-lg text-xs font-semibold border border-emerald-100">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    押金已退还
+                  </div>
+                ) : refundStatus === "ELIGIBLE" ? (
                   <div className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-emerald-50 text-emerald-600 rounded-lg text-xs font-semibold border border-emerald-100">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     已确认出席 (待退款)

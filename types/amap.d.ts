@@ -9,7 +9,16 @@ declare global {
   }
 
   interface AMapMap {
-    setCenter(center: [number, number]): void;
+    setCenter(center: unknown): void;
+    setZoom(zoom: number): void;
+    clearMap(): void;
+    destroy(): void;
+    add(marker: AMapMarker): void;
+    setFitView(
+      overlays?: AMapMarker[],
+      immediately?: boolean,
+      avoid?: [number, number, number, number]
+    ): void;
   }
 
   interface AMapMarker {
@@ -18,6 +27,7 @@ declare global {
   }
 
   interface AMapInfoWindow {
+    setContent(content: string): void;
     open(map: AMapMap, position: unknown): void;
   }
 
@@ -31,15 +41,22 @@ declare global {
   interface AMapConstructor {
     Map: new (
       container: HTMLDivElement,
-      options: { zoom: number; center: [number, number]; mapStyle: string }
+      options: { zoom: number; center?: [number, number]; mapStyle: string }
     ) => AMapMap;
     Marker: new (options: {
       position: [number, number];
-      title: string;
-      map: AMapMap;
+      title?: string;
+      content?: HTMLElement;
+      extData?: unknown;
+      map?: AMapMap;
     }) => AMapMarker;
     Geocoder: new (options: { city: string }) => AMapGeocoder;
-    InfoWindow: new (options: { content: string; offset: unknown }) => AMapInfoWindow;
+    InfoWindow: new (options: {
+      content?: string;
+      offset: unknown;
+      isCustom?: boolean;
+      autoMove?: boolean;
+    }) => AMapInfoWindow;
     Pixel: new (x: number, y: number) => unknown;
   }
 

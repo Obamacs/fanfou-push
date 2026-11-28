@@ -36,7 +36,7 @@ async function getFeishuTenantToken(appId: string, appSecret: string): Promise<s
   return data.tenant_access_token;
 }
 
-export async function sendAlert(title: string, message: string, context?: any) {
+export async function sendAlert(title: string, message: string, context?: unknown) {
   const env = process.env.NODE_ENV === "production" ? "🔴 生产环境" : "🟡 测试环境";
   const ctxStr = context ? `\n\n上下文:\n${JSON.stringify(context, null, 2)}` : "";
   const fullMessage = `【${env} 异常告警】\n主题: ${title}\n描述: ${message}${ctxStr}`;
@@ -44,9 +44,9 @@ export async function sendAlert(title: string, message: string, context?: any) {
   // 1. 优先检查飞书自建应用配置
   const feishuAppId = process.env.FEISHU_APP_ID;
   const feishuAppSecret = process.env.FEISHU_APP_SECRET;
-  const feishuReceiveId = process.env.FEISHU_RECEIVE_ID || "13907481106"; // 默认投递给填写的手机号
+  const feishuReceiveId = process.env.FEISHU_RECEIVE_ID;
 
-  if (feishuAppId && feishuAppSecret) {
+  if (feishuAppId && feishuAppSecret && feishuReceiveId) {
     try {
       const token = await getFeishuTenantToken(feishuAppId, feishuAppSecret);
       // 根据填写内容的格式判断是手机号还是邮箱，由于是手机号，使用 mobile

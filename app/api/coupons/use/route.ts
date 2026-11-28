@@ -1,22 +1,21 @@
-import { auth } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
-import { redeemCouponForEvent } from "@/lib/coupon";
+import { requireAuth } from "@/lib/api-helpers";
+import { CouponRedemptionError, redeemCouponForEvent } from "@/lib/coupon";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth();
+    const authResult = await requireAuth();
+    if (authResult.error) return authResult.error;
+    const userId = authResult.userId;
 
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "未授权" }, { status: 401 });
-    }
-
-    // Rate Limiting (Max 5 coupon uses per minute)
     const ip =
+      req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
+      req.headers.get("cf-connecting-ip")?.trim() ||
+      req.headers.get("x-real-ip")?.trim() ||
       req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      req.headers.get("x-real-ip") ||
       "unknown";
-    const limitKey = `coupons:use:${session.user.id}:${ip}`;
+    const limitKey = `coupons:use:${userId}:${ip}`;
     const rateLimit = await checkRateLimit(limitKey, {
       maxRequests: 5,
       windowMs: 60 * 1000,
@@ -24,11 +23,13 @@ export async function POST(req: NextRequest) {
     if (!rateLimit.allowed) {
       return NextResponse.json(
         { error: "兑换优惠券请求过于频繁，请稍后再试。" },
-        { status: 429, headers: { "Retry-After": String(rateLimit.retryAfter) } }
+        { status: 429, headers: { "Retry-After": String(rateLimit.retryAfter || 60) } }
       );
     }
 
-    const { couponCode, eventId } = await req.json();
+    const body = await req.json();
+    const couponCode = typeof body?.couponCode === "string" ? body.couponCode.trim() : "";
+    const eventId = typeof body?.eventId === "string" ? body.eventId.trim() : "";
 
     if (!couponCode || !eventId) {
       return NextResponse.json(
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { coupon, attendance } = await redeemCouponForEvent(
-      session.user.id,
+      userId,
       couponCode.toUpperCase(),
       eventId
     );
@@ -51,9 +52,9 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     console.error("Use coupon error:", error);
-    if (error instanceof Error) {
+    if (error instanceof CouponRedemptionError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
-    return NextResponse.json({ error: "使用券失败" }, { status: 400 });
+    return NextResponse.json({ error: "使用券失败" }, { status: 500 });
   }
 }

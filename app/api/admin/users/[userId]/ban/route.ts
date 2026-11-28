@@ -15,9 +15,34 @@ export async function POST(
     const { isBanned } = await req.json();
     const strictIsBanned = isBanned === true || isBanned === "true";
 
+    if (userId === auth.userId) {
+      return NextResponse.json({ error: "不能封禁当前登录管理员账号" }, { status: 400 });
+    }
+
+    const target = await db.user.findUnique({
+      where: { id: userId },
+      select: { id: true, role: true },
+    });
+
+    if (!target) {
+      return NextResponse.json({ error: "用户不存在" }, { status: 404 });
+    }
+
+    if (target.role === "ADMIN") {
+      return NextResponse.json({ error: "不能直接封禁管理员账号" }, { status: 403 });
+    }
+
     const user = await db.user.update({
       where: { id: userId },
       data: { isBanned: strictIsBanned },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        isBanned: true,
+        isActive: true,
+      },
     });
 
     await logAdminAction({

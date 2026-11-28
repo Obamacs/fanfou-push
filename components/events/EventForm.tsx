@@ -100,7 +100,7 @@ export function EventForm({ mode, initialData, matchId, matchMembers = [] }: Eve
         description: description.trim() || null,
         imageUrl: imageUrl.trim() || null,
         matchId: matchId || null,
-        autoInviteMembers: matchMembers.length > 0 ? matchMembers : null,
+        autoInviteMembers: matchMembers.length > 0 ? matchMembers : undefined,
         estimatedSpend,
         estimatedSpicy,
         estimatedCuisine,

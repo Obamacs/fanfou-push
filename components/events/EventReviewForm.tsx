@@ -41,8 +41,8 @@ export function EventReviewForm({ eventId }: EventReviewFormProps) {
 
       setSuccess(true);
       router.refresh();
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "提交失败");
     } finally {
       setLoading(false);
     }

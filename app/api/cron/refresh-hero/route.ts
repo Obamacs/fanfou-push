@@ -1,9 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { db } from "@/lib/db";
+import { assertCronAuthorized } from "@/lib/cron-auth";
 import { getSupabaseServiceClient } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+const SUPABASE_URL = (
+  process.env.SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  "https://lwercdnrvxrsnjjvojfx.supabase.co"
+).replace(/\/$/, "");
 
 // 7个高级场景轮换 — 每周自动切换主题
 const HERO_PROMPTS = [
@@ -15,17 +23,6 @@ const HERO_PROMPTS = [
   "wide shot traditional Chinese courtyard restaurant night, stone lanterns glowing amber, 6-seat banquet table under wisteria arbor, lacquered dishes steam rising, reflections wet stone floor, cinematic atmospheric, rich colors, no text, no people",
   "close-up cinematic shot elegant Chinese feast, steaming braised whole fish, mapo tofu clay pot, century egg platter, dark restaurant ambience, neon red lantern highlights, journalistic yet luxurious food aesthetic, film grain, no text, no faces",
 ];
-
-function assertCronAuthorized(req: NextRequest): NextResponse | null {
-  if (!process.env.CRON_SECRET) {
-    return NextResponse.json({ error: "Not configured" }, { status: 500 });
-  }
-  const authHeader = req.headers.get("authorization");
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  return null;
-}
 
 function getWeeklyPrompt(): { prompt: string; weekNumber: number } {
   const now = new Date();
@@ -61,7 +58,6 @@ export async function GET(req: NextRequest) {
   try {
     console.log(`[HeroRefresh] Week ${weekNumber} — generating image...`);
 
-    // 生成图片 — Pollinations.ai (完全免费，无需 API key)
     const encodedPrompt = encodeURIComponent(
       prompt + ", ultra high quality, 8k, professional photography, award winning"
     );
@@ -76,10 +72,8 @@ export async function GET(req: NextRequest) {
     if (!imgRes.ok) throw new Error(`Image generation failed: ${imgRes.status}`);
     const imgBuffer = await imgRes.arrayBuffer();
 
-    // 确保 Supabase bucket 存在
     await ensureBucketExists();
 
-    // 上传到 Supabase Storage
     const supabase = getSupabaseServiceClient();
     const filePath = `hero/login-hero-${weekTag}.jpg`;
     const { error: uploadError } = await supabase.storage
@@ -91,25 +85,22 @@ export async function GET(req: NextRequest) {
 
     if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`);
 
-    // 获取公开 URL
     const { data: urlData } = supabase.storage
       .from("site-assets")
       .getPublicUrl(filePath);
     const publicUrl = urlData.publicUrl;
 
-    // 通过 Cloudflare 代理访问（防 GFW）
-    const appUrl = process.env.NEXTAUTH_URL || "https://meal-meet.com";
-    const proxiedUrl = publicUrl.replace(
-      "https://lwercdnrvxrsnjjvojfx.supabase.co",
-      `${appUrl}/api/supabase`
-    );
+    const appUrl = (process.env.NEXTAUTH_URL || "https://meal-meet.com").replace(/\/$/, "");
+    const proxiedUrl = publicUrl.replace(SUPABASE_URL, `${appUrl}/api/supabase`);
 
-    // 存入 DB，登录页自动读取新 URL
     await db.siteSetting.upsert({
       where: { key: "hero_image_url" },
       create: { key: "hero_image_url", value: proxiedUrl },
       update: { value: proxiedUrl },
     });
+
+    revalidateTag("hero-image", { expire: 0 });
+    revalidatePath("/login");
 
     console.log(`[HeroRefresh] ✅ New hero image: ${proxiedUrl}`);
 
@@ -122,7 +113,7 @@ export async function GET(req: NextRequest) {
   } catch (error) {
     console.error("[HeroRefresh] Error:", error);
     return NextResponse.json(
-      { error: "Failed to refresh hero image", detail: String(error) },
+      { error: "Failed to refresh hero image" },
       { status: 500 }
     );
   }

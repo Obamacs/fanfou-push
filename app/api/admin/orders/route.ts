@@ -49,6 +49,7 @@ export async function GET(req: NextRequest) {
       ? (refundStatusParam as RefundStatus)
       : undefined;
 
+    const trimmedSearch = searchQuery?.trim();
     const skip = (page - 1) * limit;
 
     // Step 4: Fetch orders
@@ -56,12 +57,16 @@ export async function GET(req: NextRequest) {
       where: {
         ...(orderStatus ? { status: orderStatus } : {}),
         ...(orderRefundStatus ? { refundStatus: orderRefundStatus } : {}),
-        OR: [
-          { orderCode: { contains: searchQuery || "", mode: "insensitive" } },
-          { user: { name: { contains: searchQuery || "", mode: "insensitive" } } },
-          { user: { email: { contains: searchQuery || "", mode: "insensitive" } } },
-          { event: { title: { contains: searchQuery || "", mode: "insensitive" } } },
-        ],
+        ...(trimmedSearch
+          ? {
+              OR: [
+                { orderCode: { contains: trimmedSearch, mode: "insensitive" } },
+                { user: { name: { contains: trimmedSearch, mode: "insensitive" } } },
+                { user: { email: { contains: trimmedSearch, mode: "insensitive" } } },
+                { event: { title: { contains: trimmedSearch, mode: "insensitive" } } },
+              ],
+            }
+          : {}),
       },
       include: {
         user: {

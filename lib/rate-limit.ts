@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { db } from "./db";
 
 interface RateLimitOptions {
@@ -8,12 +9,24 @@ interface RateLimitOptions {
 // Local in-memory cache fallback for serverless container instances when database is unreachable
 const memoryFallback = new Map<string, { count: number; resetAt: Date }>();
 
+// Lazy cleanup of expired entries — runs at most once per 10 minutes
+let lastCleanup = 0;
+async function cleanupExpired() {
+  const now = Date.now();
+  if (now - lastCleanup < 10 * 60 * 1000) return;
+  lastCleanup = now;
+  try {
+    await db.rateLimit.deleteMany({
+      where: { resetAt: { lte: new Date() } },
+    });
+  } catch {
+    // ignore cleanup failures
+  }
+}
+
 /**
- * Database-backed rate limiter. Works across Vercel serverless instances.
- * Uses the RateLimit table with atomic upsert + conditional increment.
- *
- * Note: callers must `await` this — it changed from sync to async to support
- * the DB-backed storage. Update call sites if you see TS errors.
+ * Atomic PostgreSQL rate limiter. Works across Vercel serverless instances
+ * without TOCTOU races.
  */
 export async function checkRateLimit(
   key: string,
@@ -22,29 +35,32 @@ export async function checkRateLimit(
   const now = new Date();
   const resetAt = new Date(now.getTime() + options.windowMs);
 
-  try {
-    const entry = await db.rateLimit.findUnique({ where: { key } });
+  void cleanupExpired();
 
-    if (!entry || entry.resetAt <= now) {
-      await db.rateLimit.upsert({
-        where: { key },
-        create: { key, count: 1, resetAt },
-        update: { count: 1, resetAt },
-      });
+  try {
+    const rows = await db.$queryRaw<Array<{ count: number; resetAt: Date }>>`
+      INSERT INTO "RateLimit" ("id", "key", "count", "resetAt", "createdAt")
+      VALUES (${randomUUID()}, ${key}, 1, ${resetAt}, NOW())
+      ON CONFLICT ("key") DO UPDATE
+      SET
+        "count" = CASE WHEN "RateLimit"."resetAt" <= NOW() THEN 1 ELSE "RateLimit"."count" + 1 END,
+        "resetAt" = CASE WHEN "RateLimit"."resetAt" <= NOW() THEN ${resetAt} ELSE "RateLimit"."resetAt" END
+      RETURNING "count", "resetAt"
+    `;
+
+    const current = rows[0];
+    if (!current) {
       return { allowed: true };
     }
 
-    if (entry.count >= options.maxRequests) {
-      const retryAfter = Math.ceil(
-        (entry.resetAt.getTime() - now.getTime()) / 1000
+    if (current.count > options.maxRequests) {
+      const retryAfter = Math.max(
+        1,
+        Math.ceil((new Date(current.resetAt).getTime() - Date.now()) / 1000)
       );
       return { allowed: false, retryAfter };
     }
 
-    await db.rateLimit.update({
-      where: { key },
-      data: { count: { increment: 1 } },
-    });
     return { allowed: true };
   } catch (error) {
     console.error("Rate limiter database fallback triggered:", error);
@@ -59,8 +75,9 @@ export async function checkRateLimit(
       }
 
       if (entry.count >= options.maxRequests) {
-        const retryAfter = Math.ceil(
-          (entry.resetAt.getTime() - fallbackNow.getTime()) / 1000
+        const retryAfter = Math.max(
+          1,
+          Math.ceil((entry.resetAt.getTime() - fallbackNow.getTime()) / 1000)
         );
         return { allowed: false, retryAfter };
       }
@@ -68,7 +85,6 @@ export async function checkRateLimit(
       entry.count += 1;
       return { allowed: true };
     } catch {
-      // Ultimate absolute fallback if memory operations fail (highly unlikely)
       return { allowed: true };
     }
   }
@@ -80,14 +96,11 @@ export async function checkRateLimit(
  */
 export async function refundRateLimit(key: string): Promise<void> {
   try {
-    const entry = await db.rateLimit.findUnique({ where: { key } });
-    if (entry && entry.count > 0) {
-      await db.rateLimit.update({
-        where: { key },
-        data: { count: { decrement: 1 } },
-      });
-    }
-  } catch (error) {
+    await db.rateLimit.updateMany({
+      where: { key, count: { gt: 0 } },
+      data: { count: { decrement: 1 } },
+    });
+  } catch {
     try {
       const entry = memoryFallback.get(key);
       if (entry && entry.count > 0) {
@@ -99,25 +112,9 @@ export async function refundRateLimit(key: string): Promise<void> {
   }
 }
 
-// Lazy cleanup of expired entries — runs at most once per 10 minutes
-let lastCleanup = 0;
-async function cleanupExpired() {
-  const now = Date.now();
-  if (now - lastCleanup < 10 * 60 * 1000) return;
-  lastCleanup = now;
-  try {
-    await db.rateLimit.deleteMany({
-      where: { resetAt: { lte: new Date() } },
-    });
-  } catch {
-    // ignore
-  }
-}
-
 export async function checkRateLimitWithCleanup(
   key: string,
   options: RateLimitOptions
 ): Promise<{ allowed: boolean; retryAfter?: number }> {
-  cleanupExpired(); // fire-and-forget
   return checkRateLimit(key, options);
 }

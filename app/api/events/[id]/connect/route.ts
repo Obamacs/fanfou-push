@@ -1,37 +1,69 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { requireAuth } from "@/lib/api-helpers";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "未登录" }, { status: 401 });
+    const [{ id: eventId }, authResult] = await Promise.all([params, requireAuth()]);
+    if (authResult.error) return authResult.error;
+    const userId = authResult.userId;
+
+    const rateLimit = await checkRateLimit(`events:connect:${userId}`, {
+      maxRequests: 30,
+      windowMs: 60 * 1000,
+    });
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "操作过于频繁，请稍后再试" },
+        { status: 429, headers: { "Retry-After": String(rateLimit.retryAfter || 60) } }
+      );
     }
 
-    const { id: eventId } = await params;
     const { targetUserId, action } = await req.json();
 
     if (!targetUserId || !["YES", "NO"].includes(action)) {
       return NextResponse.json({ error: "参数无效" }, { status: 400 });
     }
 
-    if (session.user.id === targetUserId) {
+    if (userId === targetUserId) {
       return NextResponse.json({ error: "不能对自己进行操作" }, { status: 400 });
     }
 
-    // Both the rater and the target must have actually attended this event
-    const [raterAttendance, targetAttendance] = await Promise.all([
+    const [event, raterAttendance, targetAttendance, blockExists] = await Promise.all([
+      db.event.findUnique({
+        where: { id: eventId },
+        select: { date: true, status: true },
+      }),
       db.eventAttendance.findUnique({
-        where: { eventId_userId: { eventId, userId: session.user.id } },
+        where: { eventId_userId: { eventId, userId } },
+        select: { status: true },
       }),
       db.eventAttendance.findUnique({
         where: { eventId_userId: { eventId, userId: targetUserId } },
+        select: { status: true },
+      }),
+      db.block.findFirst({
+        where: {
+          OR: [
+            { blockerId: userId, blockedId: targetUserId },
+            { blockerId: targetUserId, blockedId: userId },
+          ],
+        },
+        select: { blockerId: true },
       }),
     ]);
+
+    if (!event) {
+      return NextResponse.json({ error: "活动不存在" }, { status: 404 });
+    }
+
+    if (event.status === "CANCELLED" || event.date > new Date()) {
+      return NextResponse.json({ error: "活动开始后才可互相评价" }, { status: 400 });
+    }
 
     if (
       raterAttendance?.status !== "CONFIRMED" ||
@@ -40,59 +72,58 @@ export async function POST(
       return NextResponse.json({ error: "只能对同场活动的参与者进行操作" }, { status: 403 });
     }
 
+    if (blockExists) {
+      return NextResponse.json({ error: "无法对该用户进行操作" }, { status: 403 });
+    }
+
     const score = action === "YES" ? 1 : 0;
 
-    // 1. Upsert the rating
     await db.rating.upsert({
       where: {
         eventId_raterId_ratedUserId: {
           eventId,
-          raterId: session.user.id,
+          raterId: userId,
           ratedUserId: targetUserId,
         },
       },
-      update: {
-        score,
-      },
+      update: { score },
       create: {
         eventId,
-        raterId: session.user.id,
+        raterId: userId,
         ratedUserId: targetUserId,
         score,
       },
     });
 
-    // 2. If 'YES', check for mutual match
     let matched = false;
     if (score === 1) {
       const mutualRating = await db.rating.findFirst({
         where: {
           raterId: targetUserId,
-          ratedUserId: session.user.id,
-          score: 1, // They also rated YES
-          // We can optionally scope it to the same eventId, but allowing cross-event mutual matches is also fun
+          ratedUserId: userId,
+          score: 1,
         },
+        select: { id: true },
       });
 
       if (mutualRating) {
         matched = true;
 
-        // 3. Insert Icebreaker Direct Message if not already existing recently
-        // To avoid spamming if they click back and forth, check if a message exists
         const existingMsg = await db.directMessage.findFirst({
           where: {
             OR: [
-              { senderId: session.user.id, receiverId: targetUserId },
-              { senderId: targetUserId, receiverId: session.user.id },
+              { senderId: userId, receiverId: targetUserId },
+              { senderId: targetUserId, receiverId: userId },
             ],
-            content: { contains: "互相心动" }
-          }
+            content: { contains: "互相心动" },
+          },
+          select: { id: true },
         });
 
         if (!existingMsg) {
           await db.directMessage.create({
             data: {
-              senderId: session.user.id,
+              senderId: userId,
               receiverId: targetUserId,
               content: "✨ 恭喜！我们在刚才的活动中互相心动了，来打个招呼吧！",
             },

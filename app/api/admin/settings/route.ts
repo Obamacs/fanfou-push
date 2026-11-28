@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { requireAdmin } from "@/lib/api-helpers";
 import { db } from "@/lib/db";
 import { logAdminAction } from "@/lib/admin-audit";
@@ -103,6 +104,8 @@ export async function POST(req: NextRequest) {
       create: { key: SETTINGS_KEY, value: JSON.stringify(settings) },
       update: { value: JSON.stringify(settings) },
     });
+
+    revalidateTag("runtime-settings", { expire: 0 });
 
     await logAdminAction({
       adminId: auth.userId,

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { Suspense } from "react";
+import { useState, Suspense } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -57,10 +57,8 @@ function AdminLoginContent() {
 
       if (result?.ok) {
         setSuccess("登录成功，正在跳转...");
-        setTimeout(() => {
-          router.push("/admin");
-          router.refresh();
-        }, 500);
+        router.push("/admin");
+        router.refresh();
       }
     } catch (err) {
       console.error("Admin login exception:", err);
@@ -72,10 +70,16 @@ function AdminLoginContent() {
 
   return (
     <div className="min-h-screen bg-[#fff9f7] lg:grid lg:grid-cols-[1fr_1fr]">
-      <div
-        className="relative hidden overflow-hidden bg-cover bg-center p-10 text-white lg:flex lg:flex-col lg:justify-between xl:p-14"
-        style={{ backgroundImage: "url(/dashboard-bg.jpg)" }}
-      >
+      <div className="relative hidden overflow-hidden bg-[#271f1d] p-10 text-white lg:flex lg:flex-col lg:justify-between xl:p-14">
+        <Image
+          src="/dashboard-bg.jpg"
+          alt=""
+          fill
+          sizes="50vw"
+          quality={72}
+          preload
+          className="object-cover object-center"
+        />
         <div className="absolute inset-0 bg-[linear-gradient(115deg,rgba(16,9,8,0.82),rgba(16,9,8,0.44)_52%,rgba(255,36,66,0.16))]" />
         <div className="relative z-10 flex items-center justify-between">
           <Link href="/" className="text-2xl font-semibold tracking-tight">饭否</Link>

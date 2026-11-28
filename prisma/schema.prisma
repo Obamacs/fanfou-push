@@ -122,9 +122,9 @@ model User {
   coupons           FreeCoupon[]     @relation("UserCoupons")
   reservationOrders ReservationOrder[]
 
-  @@index([city])
   @@index([isActive])
   @@index([isBanned])
+  @@index([createdAt])
   @@index([city, isOnboarded, isActive, isBanned])
 }
 
@@ -145,6 +145,7 @@ model Account {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
+  @@index([userId])
 }
 
 model Session {
@@ -153,6 +154,8 @@ model Session {
   userId       String
   expires      DateTime
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model VerificationToken {
@@ -181,6 +184,7 @@ model UserInterest {
   interest Interest @relation(fields: [interestId], references: [id], onDelete: Cascade)
 
   @@id([userId, interestId])
+  @@index([interestId])
 }
 
 model QuestionnaireQuestion {
@@ -207,7 +211,7 @@ model QuestionnaireAnswer {
   question QuestionnaireQuestion   @relation(fields: [questionId], references: [id], onDelete: Cascade)
 
   @@unique([userId, questionId])
-  @@index([userId])
+  @@index([questionId])
 }
 
 // ============ Matching ============
@@ -282,7 +286,9 @@ model Event {
   @@index([city])
   @@index([date])
   @@index([creatorId])
-  @@index([matchId])
+  @@index([status, date])
+  @@index([type, status, date])
+  @@index([createdAt])
 }
 
 model EventAttendance {
@@ -297,9 +303,10 @@ model EventAttendance {
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([eventId, userId])
-  @@index([userId])
   @@index([status])
   @@index([eventId, status])
+  @@index([userId, status])
+  @@index([eventId, status, joinedAt])
 }
 
 // ============ Chat & Messaging ============
@@ -330,11 +337,10 @@ model DirectMessage {
   sender   User @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
   receiver User @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
 
-  @@index([senderId])
-  @@index([receiverId])
   @@index([createdAt])
-  @@index([isRead])
   @@index([receiverId, isRead, senderId])
+  @@index([senderId, receiverId, createdAt])
+  @@index([receiverId, senderId, createdAt])
 }
 
 // ============ Ratings ============
@@ -353,9 +359,9 @@ model Rating {
   ratedUser  User  @relation("RatedUser", fields: [ratedUserId], references: [id], onDelete: Cascade)
 
   @@unique([eventId, raterId, ratedUserId])
-  @@index([eventId])
   @@index([ratedUserId])
   @@index([createdAt])
+  @@index([raterId, ratedUserId, score])
 }
 
 // ============ Event Reviews ============
@@ -372,8 +378,8 @@ model EventReview {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([eventId, userId])
-  @@index([eventId])
   @@index([userId])
+  @@index([eventId, createdAt])
 }
 
 // ============ Safety Features ============
@@ -425,9 +431,8 @@ model InviteCode {
   owner  User             @relation("InviteCodeOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   usages InviteCodeUsage[]
 
-  @@index([ownerId])
-  @@index([code])
   @@index([isActive])
+  @@index([ownerId, isActive])
 }
 
 model InviteCodeUsage {
@@ -460,10 +465,8 @@ model FreeCoupon {
   user         User   @relation("UserCoupons", fields: [userId], references: [id], onDelete: Cascade)
   usedForEvent Event? @relation("EventCouponsUsed", fields: [usedForEventId], references: [id], onDelete: SetNull)
 
-  @@index([userId])
   @@index([isUsed])
   @@index([expiresAt])
-  @@index([code])
   @@index([userId, isUsed, expiresAt])
 }
 
@@ -512,7 +515,6 @@ model WebhookEvent {
   updatedAt  DateTime @updatedAt
 
   @@unique([provider, eventId])
-  @@index([provider])
   @@index([eventType])
   @@index([status])
   @@index([createdAt])
@@ -539,7 +541,9 @@ model ReservationOrder {
   @@index([userId])
   @@index([eventId])
   @@index([status])
-  @@index([orderCode])
+  @@index([eventId, userId, status])
+  @@index([eventId, status])
+  @@index([status, createdAt])
 }
 
 enum OrderStatus {

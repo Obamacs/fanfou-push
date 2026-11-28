@@ -5,6 +5,8 @@ const scriptSrc = [
   "'unsafe-inline'",
   ...(process.env.NODE_ENV === "development" ? ["'unsafe-eval'"] : []),
   "https://js.stripe.com",
+  "https://webapi.amap.com",
+  "https://restapi.amap.com",
 ].join(" ");
 
 const nextConfig: NextConfig = {
@@ -30,6 +32,10 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: [
           {
+            key: "Strict-Transport-Security",
+            value: "max-age=63072000; includeSubDomains; preload",
+          },
+          {
             key: "X-Frame-Options",
             value: "DENY",
           },
@@ -43,7 +49,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=self",
+            value: "camera=(), microphone=(), geolocation=(self)",
           },
           {
             key: "Content-Security-Policy",
@@ -51,8 +57,9 @@ const nextConfig: NextConfig = {
               "default-src 'self'; " +
               `script-src ${scriptSrc}; ` +
               "style-src 'self' 'unsafe-inline'; " +
-              "img-src 'self' data: blob: https://webapi.amap.com; " +
-              "connect-src 'self' https://checkout.stripe.com; " +
+              "img-src 'self' data: blob: https:; " +
+              "connect-src 'self' https://checkout.stripe.com https://api.stripe.com https://*.amap.com https://*.autonavi.com; " +
+              "worker-src 'self' blob:; " +
               "font-src 'self'; " +
               "frame-src https://checkout.stripe.com; " +
               "object-src 'none'; " +

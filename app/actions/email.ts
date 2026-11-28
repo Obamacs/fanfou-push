@@ -1,5 +1,3 @@
-'use server';
-
 import { sendMagicLinkEmail } from '@/lib/email';
 
 /**

@@ -18,7 +18,7 @@ export function AMap({
   title,
 }: AMapProps) {
   const mapContainer = useRef<HTMLDivElement>(null);
-  const map = useRef<any>(null);
+  const map = useRef<AMapMap | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -32,18 +32,18 @@ export function AMap({
         }
 
         const { default: AMapLoader } = await import("@amap/amap-jsapi-loader");
-        const AMap = await AMapLoader.load({
+        const AMap = (await AMapLoader.load({
           key: amapKey,
           version: "2.0",
           plugins: ["AMap.Geocoder"],
-        });
+        })) as AMapConstructor;
 
         if (!isMounted || !mapContainer.current) return;
 
         if (!map.current) {
           map.current = new AMap.Map(mapContainer.current, {
             zoom: 13,
-            center: [116.397428, 39.90923], // Default Beijing
+            center: [116.397428, 39.90923],
             mapStyle: "amap://styles/light",
           });
         } else {
@@ -51,6 +51,7 @@ export function AMap({
         }
 
         const addMarker = (lng: number, lat: number) => {
+          if (!isMounted || !map.current) return;
           const marker = new AMap.Marker({
             position: [lng, lat],
             title: title || address || "活动地点",
@@ -82,10 +83,11 @@ export function AMap({
 
         const geocodeCity = (cityName: string) => {
           const geocoder = new AMap.Geocoder({ city: cityName });
-          geocoder.getLocation(cityName, (status: string, result: any) => {
+          geocoder.getLocation(cityName, (status: string, result: AMapGeocodeResult) => {
+            if (!isMounted || !map.current) return;
             if (status === "complete" && result.geocodes.length > 0) {
               const { location } = result.geocodes[0];
-              map.current?.setCenter([location.lng, location.lat]);
+              map.current.setCenter([location.lng, location.lat]);
               addMarker(location.lng, location.lat);
             }
           });
@@ -97,13 +99,12 @@ export function AMap({
         } else if (city) {
           geocodeCity(city);
         }
-
       } catch (err) {
         console.error("Failed to load AMap", err);
       }
     };
 
-    initMap();
+    void initMap();
 
     return () => {
       isMounted = false;

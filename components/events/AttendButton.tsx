@@ -1,7 +1,8 @@
 "use client";
 
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Dialog,
   DialogContent,
@@ -16,6 +17,21 @@ import { useRouter } from "next/navigation";
 
 type AttendanceStatus = "CONFIRMED" | "PENDING" | "WAITLISTED" | null;
 
+interface CouponItem {
+  id: string;
+  code: string;
+  welcomeText: string;
+  isUsed: boolean;
+  isExpired: boolean;
+}
+
+interface UserBillingInfo {
+  hasPro: boolean;
+  refundMethod: "WECHAT" | "ALIPAY" | null;
+  refundAccount: string | null;
+  refundRealName: string | null;
+}
+
 interface AttendButtonProps {
   eventId: string;
   initialIsAttending: boolean;
@@ -29,30 +45,30 @@ interface AttendButtonProps {
   initialPlatformFee?: number | null;
   initialDepositFee?: number | null;
   initialCouponCode?: string | null;
+  initialWechatQRCodeUrl?: string;
+  initialAlipayQRCodeUrl?: string;
+  initialUserBilling?: UserBillingInfo;
 }
 
 function QRCodeRenderer({ type, customUrl }: { type: "wechat" | "alipay"; customUrl?: string }) {
-  const [imageError, setImageError] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const isWeChat = type === "wechat";
   const color = isWeChat ? "#07C160" : "#1677FF";
 
-  // Reset error when URL changes
-  useEffect(() => {
-    setImageError(false);
-  }, [customUrl]);
-
-  const showCustomImage = customUrl && !imageError;
+  const showCustomImage = Boolean(customUrl && failedUrl !== customUrl);
 
   return (
     <div className="relative flex flex-col items-center p-5 bg-white border border-[#F0E4E0] rounded-3xl shadow-xs transition-transform duration-300 hover:scale-[1.02]">
-      {showCustomImage ? (
+      {showCustomImage && customUrl ? (
         <div className="relative w-40 h-40 bg-white border border-[#F0E4E0]/45 rounded-2xl overflow-hidden flex items-center justify-center p-1">
-          {/* Use standard img with onError fallback for maximum domain compatibility */}
-          <img
+          <Image
             src={customUrl}
             alt={`${isWeChat ? "微信" : "支付宝"}收款码`}
-            className="w-full h-full object-contain"
-            onError={() => setImageError(true)}
+            fill
+            sizes="160px"
+            unoptimized
+            className="object-contain p-1"
+            onError={() => setFailedUrl(customUrl)}
           />
         </div>
       ) : (
@@ -102,6 +118,9 @@ export function AttendButton({
   initialPlatformFee = null,
   initialDepositFee = null,
   initialCouponCode = null,
+  initialWechatQRCodeUrl,
+  initialAlipayQRCodeUrl,
+  initialUserBilling,
 }: AttendButtonProps) {
   const { toast } = useToast();
   const router = useRouter();
@@ -119,27 +138,38 @@ export function AttendButton({
   const [orderDepositFee, setOrderDepositFee] = useState<number | null>(initialDepositFee);
   const [orderCouponCode, setOrderCouponCode] = useState<string | null>(initialCouponCode);
 
-  const [wechatQRCodeUrl, setWechatQRCodeUrl] = useState("");
-  const [alipayQRCodeUrl, setAlipayQRCodeUrl] = useState("");
+  const [wechatQRCodeUrl, setWechatQRCodeUrl] = useState(initialWechatQRCodeUrl ?? "");
+  const [alipayQRCodeUrl, setAlipayQRCodeUrl] = useState(initialAlipayQRCodeUrl ?? "");
 
-  const [coupons, setCoupons] = useState<any[]>([]);
-  const [hasPro, setHasPro] = useState(false);
+  const [coupons, setCoupons] = useState<CouponItem[]>([]);
+  const [couponsLoaded, setCouponsLoaded] = useState(false);
+  const [hasPro, setHasPro] = useState(initialUserBilling?.hasPro ?? false);
   const [selectedCoupon, setSelectedCoupon] = useState<string>("");
   const [useCoupon, setUseCoupon] = useState(true);
   const [isPayDetailsDialogOpen, setIsPayDetailsDialogOpen] = useState(false);
 
   // 退款信息收集状态
-  const [refundMethod, setRefundMethod] = useState<"WECHAT" | "ALIPAY">("WECHAT");
-  const [refundAccount, setRefundAccount] = useState("");
-  const [refundRealName, setRefundRealName] = useState("");
-  const [isRefundInfoMissing, setIsRefundInfoMissing] = useState(false);
+  const [refundMethod, setRefundMethod] = useState<"WECHAT" | "ALIPAY">(
+    initialUserBilling?.refundMethod ?? "WECHAT"
+  );
+  const [refundAccount, setRefundAccount] = useState(initialUserBilling?.refundAccount ?? "");
+  const [refundRealName, setRefundRealName] = useState(initialUserBilling?.refundRealName ?? "");
+  const [isRefundInfoMissing, setIsRefundInfoMissing] = useState(
+    initialUserBilling
+      ? !initialUserBilling.refundMethod || !initialUserBilling.refundAccount || !initialUserBilling.refundRealName
+      : false
+  );
 
   // 自定义优惠券/邀请码状态
   const [customDiscountCode, setCustomDiscountCode] = useState("");
 
-  // 拉取公共收款码配置
+  // 仅当服务端未传入收款码配置时才回退请求 /api/settings
   useEffect(() => {
-    fetch("/api/settings")
+    if (initialWechatQRCodeUrl !== undefined && initialAlipayQRCodeUrl !== undefined) {
+      return;
+    }
+    const controller = new AbortController();
+    fetch("/api/settings", { signal: controller.signal })
       .then((res) => res.json())
       .then((data) => {
         if (data) {
@@ -147,50 +177,66 @@ export function AttendButton({
           setAlipayQRCodeUrl(data.alipayQRCodeUrl || "");
         }
       })
-      .catch(console.error);
-  }, []);
+      .catch((err) => {
+        if (err instanceof Error && err.name !== "AbortError") {
+          console.error(err);
+        }
+      });
+    return () => controller.abort();
+  }, [initialWechatQRCodeUrl, initialAlipayQRCodeUrl]);
 
-  // 初始化拉取优惠券与Pro订阅状态与退款信息
+  // 仅当服务端未传入用户账单信息时才请求 /api/user/profile
   useEffect(() => {
-    if (priceAmount > 0) {
-      // 1. 获取用户属性，判断是否是Pro会员以及退款信息是否完整
-      fetch("/api/user/profile")
-        .then((res) => res.json())
-        .then((data) => {
-          if (data?.user) {
-            setHasPro(
-              data.user.role === "ADMIN" ||
-              data.user.isPro ||
-              data.user.subscriptionStatus === "ACTIVE"
-            );
-            const userRefundMethod = data.user.refundMethod;
-            const userRefundAccount = data.user.refundAccount;
-            const userRefundRealName = data.user.refundRealName;
-
-            if (userRefundMethod) setRefundMethod(userRefundMethod as "WECHAT" | "ALIPAY");
-            if (userRefundAccount) setRefundAccount(userRefundAccount);
-            if (userRefundRealName) setRefundRealName(userRefundRealName);
-
-            setIsRefundInfoMissing(!userRefundMethod || !userRefundAccount || !userRefundRealName);
-          }
-        })
-        .catch(console.error);
-
-      // 2. 获取有效免费券列表
-      fetch("/api/coupons")
-        .then((res) => res.json())
-        .then((data) => {
-          if (data?.coupons) {
-            const active = data.coupons.filter((c: any) => !c.isUsed && !c.isExpired);
-            setCoupons(active);
-            if (active.length > 0) {
-              setSelectedCoupon(active[0].code);
-            }
-          }
-        })
-        .catch(console.error);
+    if (priceAmount <= 0 || initialUserBilling !== undefined) {
+      return;
     }
-  }, [priceAmount]);
+    const controller = new AbortController();
+    fetch("/api/user/profile", { signal: controller.signal })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.user) {
+          setHasPro(
+            data.user.role === "ADMIN" ||
+              Boolean(data.user.isPro) ||
+              data.user.subscriptionStatus === "ACTIVE"
+          );
+          const userRefundMethod = data.user.refundMethod;
+          const userRefundAccount = data.user.refundAccount;
+          const userRefundRealName = data.user.refundRealName;
+
+          if (userRefundMethod) setRefundMethod(userRefundMethod as "WECHAT" | "ALIPAY");
+          if (userRefundAccount) setRefundAccount(userRefundAccount);
+          if (userRefundRealName) setRefundRealName(userRefundRealName);
+
+          setIsRefundInfoMissing(!userRefundMethod || !userRefundAccount || !userRefundRealName);
+        }
+      })
+      .catch((err) => {
+        if (err instanceof Error && err.name !== "AbortError") {
+          console.error(err);
+        }
+      });
+    return () => controller.abort();
+  }, [priceAmount, initialUserBilling]);
+
+  // 仅在打开付费明细弹窗时按需加载优惠券列表，避免页面加载时多余请求
+  const loadCouponsIfNeeded = useCallback(async () => {
+    if (couponsLoaded || hasPro || priceAmount <= 0) return;
+    try {
+      const res = await fetch("/api/coupons");
+      const data = await res.json();
+      if (data?.coupons) {
+        const active = (data.coupons as CouponItem[]).filter((c) => !c.isUsed && !c.isExpired);
+        setCoupons(active);
+        if (active.length > 0) {
+          setSelectedCoupon(active[0].code);
+        }
+      }
+      setCouponsLoaded(true);
+    } catch (err) {
+      console.error(err);
+    }
+  }, [couponsLoaded, hasPro, priceAmount]);
 
   const handleCopyCode = () => {
     if (!orderCode) return;
@@ -261,7 +307,7 @@ export function AttendButton({
         setIsPayDialogOpen(true);
         toast.success("成功生成支付预订订单！");
       }
-    } catch (error) {
+    } catch {
       toast.error("网络错误，请重试");
     } finally {
       setLoading(false);
@@ -299,11 +345,11 @@ export function AttendButton({
         router.refresh();
       } else {
         // 加入活动
-        if (priceAmount > 0) {
-          // 如果是收费活动（有押金），先展示高颜值的付费确认明细弹窗
+        if (priceAmount > 0 && !isFull) {
+          void loadCouponsIfNeeded();
           setIsPayDetailsDialogOpen(true);
         } else {
-          // 免费活动直接加入
+          // 免费活动或满员加入候补
           const action = "join";
           const res = await fetch(`/api/events/${eventId}/attend`, {
             method: "POST",
@@ -320,11 +366,11 @@ export function AttendButton({
 
           setIsAttending(true);
           setStatus(data.attendance.status as AttendanceStatus);
-          toast.success("成功加入活动！");
+          toast.success(data.attendance.status === "WAITLISTED" ? "已加入候补队列！" : "成功加入活动！");
           router.refresh();
         }
       }
-    } catch (error) {
+    } catch {
       toast.error("网络错误，请重试");
     } finally {
       setLoading(false);
@@ -570,7 +616,7 @@ export function AttendButton({
                     className={`flex-1 py-1.5 text-[11px] font-semibold rounded-xl border transition-all ${
                       refundMethod === "WECHAT"
                         ? "bg-[#07C160]/10 border-[#07C160] text-[#07C160]"
-                        : "bg-white border-[#F0E4E0] text-[#8f7772] hover:bg-[#FFFFAF8]"
+                        : "bg-white border-[#F0E4E0] text-[#8f7772] hover:bg-[#FFFAF8]"
                     }`}
                   >
                     微信退款
@@ -581,7 +627,7 @@ export function AttendButton({
                     className={`flex-1 py-1.5 text-[11px] font-semibold rounded-xl border transition-all ${
                       refundMethod === "ALIPAY"
                         ? "bg-[#1677FF]/10 border-[#1677FF] text-[#1677FF]"
-                        : "bg-white border-[#F0E4E0] text-[#8f7772] hover:bg-[#FFFFAF8]"
+                        : "bg-white border-[#F0E4E0] text-[#8f7772] hover:bg-[#FFFAF8]"
                     }`}
                   >
                     支付宝退款
@@ -766,7 +812,7 @@ export function AttendButton({
             <Button
               onClick={() => {
                 setIsPayDialogOpen(false);
-                window.location.reload();
+                router.refresh();
               }}
               className="w-full rounded-full bg-[#FF2442] hover:bg-[#FF4D63] text-white font-semibold py-2.5"
             >

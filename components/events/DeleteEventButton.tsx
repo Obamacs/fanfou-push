@@ -38,7 +38,7 @@ export function DeleteEventButton({ eventId }: DeleteEventButtonProps) {
         const data = await res.json();
         toast.error(data.error || "删除失败");
       }
-    } catch (error) {
+    } catch {
       toast.error("网络错误，请重试");
     } finally {
       setLoading(false);

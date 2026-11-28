@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useCallback } from "react";
+import React, { createContext, useContext, useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
 
 interface Toast {
@@ -32,43 +32,70 @@ const ToastContext = createContext<ToastContextType | null>(null);
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirmState, setConfirmState] = useState<ConfirmOptions | null>(null);
+  const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
-  const addToast = useCallback((type: "success" | "error" | "info", message: string, duration = 3000) => {
-    const id = Math.random().toString(36).substring(2, 9);
-    setToasts((prev) => [...prev, { id, type, message, duration }]);
-
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, duration);
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
   }, []);
 
-  const toast = {
-    success: (message: string, duration?: number) => addToast("success", message, duration),
-    error: (message: string, duration?: number) => addToast("error", message, duration),
-    info: (message: string, duration?: number) => addToast("info", message, duration),
-  };
-
-  const confirm = useCallback((message: string, title = "请确认", confirmText = "确定", cancelText = "取消") => {
-    return new Promise<boolean>((resolve) => {
-      setConfirmState({
-        title,
-        message,
-        confirmText,
-        cancelText,
-        resolve: (value) => {
-          setConfirmState(null);
-          resolve(value);
-        },
-      });
-    });
-  }, []);
-
-  const removeToast = (id: string) => {
+  const removeToast = useCallback((id: string) => {
+    const timer = timersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, []);
+
+  const addToast = useCallback(
+    (type: "success" | "error" | "info", message: string, duration = 3000) => {
+      const id = Math.random().toString(36).substring(2, 9);
+      setToasts((prev) => [...prev, { id, type, message, duration }]);
+
+      const timer = setTimeout(() => {
+        timersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, duration);
+      timersRef.current.set(id, timer);
+    },
+    []
+  );
+
+  const toast = useMemo(
+    () => ({
+      success: (message: string, duration?: number) => addToast("success", message, duration),
+      error: (message: string, duration?: number) => addToast("error", message, duration),
+      info: (message: string, duration?: number) => addToast("info", message, duration),
+    }),
+    [addToast]
+  );
+
+  const confirm = useCallback(
+    (message: string, title = "请确认", confirmText = "确定", cancelText = "取消") => {
+      return new Promise<boolean>((resolve) => {
+        setConfirmState({
+          title,
+          message,
+          confirmText,
+          cancelText,
+          resolve: (value) => {
+            setConfirmState(null);
+            resolve(value);
+          },
+        });
+      });
+    },
+    []
+  );
+
+  const value = useMemo(() => ({ toast, confirm }), [toast, confirm]);
 
   return (
-    <ToastContext.Provider value={{ toast, confirm }}>
+    <ToastContext.Provider value={value}>
       {children}
 
       {/* Floating Toast List */}
