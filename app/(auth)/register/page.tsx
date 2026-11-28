@@ -1,38 +1,153 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { useEffect, useState, Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { signIn } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
-import { ArrowRight, MailCheck, Sparkles } from "lucide-react";
+import { ArrowRight, Mail, MailCheck, Smartphone, Sparkles } from "lucide-react";
 
+const PHONE_REGEX = /^1[3-9]\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function RegisterContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const inviteParam = searchParams.get("invite") || searchParams.get("code") || "";
 
+  const [registerMethod, setRegisterMethod] = useState<"sms" | "email">("sms");
   const [formData, setFormData] = useState({
     name: "",
+    phone: "",
+    smsCode: "",
     email: "",
     inviteCode: inviteParam.toUpperCase(),
   });
+  const [smsSending, setSmsSending] = useState(false);
+  const [countdown, setCountdown] = useState(0);
+  const [devCode, setDevCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [emailSent, setEmailSent] = useState(false);
   const [devLoginUrl, setDevLoginUrl] = useState("");
 
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const timer = setInterval(() => {
+      setCountdown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [countdown]);
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    const nextValue =
+      name === "phone" || name === "smsCode" ? value.replace(/\D/g, "") : value;
+    setFormData((prev) => ({ ...prev, [name]: nextValue }));
     setError("");
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSendSmsCode = async () => {
+    setError("");
+    setSuccess("");
+    setDevCode("");
+
+    const phoneClean = formData.phone.trim();
+    if (!PHONE_REGEX.test(phoneClean)) {
+      setError("请输入有效的 11 位中国大陆手机号");
+      return;
+    }
+
+    setSmsSending(true);
+    try {
+      const response = await fetch("/api/auth/sms/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: phoneClean }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error || "发送验证码失败，请稍后重试");
+        if (typeof data.retryAfter === "number" && data.retryAfter > 0) {
+          setCountdown(data.retryAfter);
+        }
+        return;
+      }
+
+      setCountdown(typeof data.retryAfter === "number" ? data.retryAfter : 60);
+      setSuccess(data.message || "验证码已发送，5 分钟内有效");
+      if (data.devCode) {
+        setDevCode(data.devCode);
+      }
+    } catch (err) {
+      console.error("Send SMS register code error:", err);
+      setError("网络错误，请稍后重试");
+    } finally {
+      setSmsSending(false);
+    }
+  };
+
+  const handleSmsRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+
+    const nameClean = formData.name.trim();
+    const phoneClean = formData.phone.trim();
+    const codeClean = formData.smsCode.trim();
+
+    if (!nameClean || !phoneClean || !codeClean) {
+      setError("请填写名字、手机号和验证码");
+      return;
+    }
+    if (nameClean.length < 2 || nameClean.length > 50) {
+      setError("名字长度应在 2-50 个字符之间");
+      return;
+    }
+    if (!PHONE_REGEX.test(phoneClean)) {
+      setError("请输入有效的 11 位中国大陆手机号");
+      return;
+    }
+    if (!/^\d{4,8}$/.test(codeClean)) {
+      setError("请输入 6 位短信验证码");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const result = await signIn("sms", {
+        phone: phoneClean,
+        code: codeClean,
+        name: nameClean,
+        inviteCode: formData.inviteCode.trim().toUpperCase(),
+        redirect: false,
+      });
+
+      if (result?.error) {
+        setError("验证码错误或已过期，请重新获取");
+        return;
+      }
+
+      if (result?.ok) {
+        router.replace("/onboarding");
+        router.refresh();
+      } else {
+        setError("注册失败，请重试");
+      }
+    } catch (err) {
+      console.error("SMS register error:", err);
+      setError("发生错误，请重试");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError("");
@@ -76,9 +191,10 @@ function RegisterContent() {
       }
 
       setSuccess(
-        data.message || (data.couponIssued
-          ? "注册成功！你已获得一张免费券，请检查邮箱验证"
-          : "注册成功！验证链接已发送到你的邮箱")
+        data.message ||
+          (data.couponIssued
+            ? "注册成功！你已获得一张免费券，请检查邮箱验证"
+            : "注册成功！验证链接已发送到你的邮箱")
       );
       if (data.devLoginUrl) {
         setDevLoginUrl(data.devLoginUrl);
@@ -170,7 +286,7 @@ function RegisterContent() {
               <p className="mt-2 text-sm text-[#9d8580]">每周四晚，一场 6 个人的盲盒晚餐</p>
             </div>
 
-            {emailSent ? (
+            {registerMethod === "email" && emailSent ? (
               <div className="text-center">
                 <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-[#ff2442]/10 text-[#ff2442]">
                   <MailCheck className="h-7 w-7" />
@@ -179,7 +295,7 @@ function RegisterContent() {
                 <p className="mt-3 text-sm leading-6 text-[#9d8580]">验证链接已发送到</p>
                 <p className="mt-1 break-all font-semibold text-[#271f1d]">{formData.email}</p>
                 <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50/80 p-4 text-left text-sm leading-6 text-amber-800">
-                  链接 15 分钟内有效。邮件可能需要 1-3 分钟送达，若未收到，请检查收件箱和垃圾邮件后再重新发送。国内网络下建议使用 QQ、163、Outlook 等可正常打开的邮箱。
+                  链接 15 分钟内有效。邮件可能需要 1-3 分钟送达，若未收到，请检查收件箱和垃圾邮件后再重新发送。
                 </div>
                 {success && (
                   <div className="mt-5 rounded-lg border border-green-200 bg-green-50 p-4 text-left text-sm text-green-700">
@@ -213,7 +329,7 @@ function RegisterContent() {
                   onClick={() => {
                     setEmailSent(false);
                     setSuccess("");
-                    setFormData({ name: "", email: "", inviteCode: "" });
+                    setFormData((prev) => ({ ...prev, email: "" }));
                     setDevLoginUrl("");
                   }}
                   variant="outline"
@@ -224,13 +340,53 @@ function RegisterContent() {
               </div>
             ) : (
               <>
-                <div className="mb-8">
+                <div className="mb-6">
                   <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-[#fff0ef] px-3 py-1.5 text-xs font-semibold text-[#ff2442]">
                     <Sparkles className="h-3.5 w-3.5" />
                     New table
                   </div>
                   <h2 className="text-3xl font-semibold tracking-tight text-[#271f1d]">创建账户</h2>
-                  <p className="mt-3 text-sm leading-6 text-[#9d8580]">留下名字和邮箱，先为你的周四晚留一个位置。</p>
+                  <p className="mt-2.5 text-sm leading-6 text-[#9d8580]">
+                    {registerMethod === "sms"
+                      ? "留下名字和手机号，一分钟内为你的周四晚留一个位置。"
+                      : "留下名字和邮箱，先为你的周四晚留一个位置。"}
+                  </p>
+                </div>
+
+                {/* Register method switch */}
+                <div className="mb-6 grid grid-cols-2 gap-1.5 rounded-xl bg-[#fff2ee] p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRegisterMethod("sms");
+                      setError("");
+                      setSuccess("");
+                    }}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-sm font-semibold transition-all ${
+                      registerMethod === "sms"
+                        ? "bg-white text-[#271f1d] shadow-sm"
+                        : "text-[#9d8580] hover:text-[#271f1d]"
+                    }`}
+                  >
+                    <Smartphone className="h-4 w-4" />
+                    手机号注册
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRegisterMethod("email");
+                      setError("");
+                      setSuccess("");
+                    }}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-sm font-semibold transition-all ${
+                      registerMethod === "email"
+                        ? "bg-white text-[#271f1d] shadow-sm"
+                        : "text-[#9d8580] hover:text-[#271f1d]"
+                    }`}
+                  >
+                    <Mail className="h-4 w-4" />
+                    邮箱注册
+                  </button>
                 </div>
 
                 {error && (
@@ -245,7 +401,34 @@ function RegisterContent() {
                   </div>
                 )}
 
-                <form onSubmit={handleSubmit} className="space-y-4">
+                {devCode && registerMethod === "sms" && (
+                  <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-left">
+                    <p className="text-xs font-bold text-amber-800 uppercase tracking-wider mb-1.5">
+                      ⚙️ 开发环境测试验证码
+                    </p>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="font-mono text-lg font-bold tracking-widest text-amber-900">
+                        {devCode}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setFormData((prev) => ({ ...prev, smsCode: devCode }))}
+                        className="border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+                      >
+                        一键填入
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                <form
+                  onSubmit={
+                    registerMethod === "sms" ? handleSmsRegisterSubmit : handleEmailSubmit
+                  }
+                  className="space-y-4"
+                >
                   <div>
                     <label className="mb-2 block text-sm font-semibold text-[#271f1d]">名字</label>
                     <Input
@@ -260,19 +443,75 @@ function RegisterContent() {
                     />
                   </div>
 
-                  <div>
-                    <label className="mb-2 block text-sm font-semibold text-[#271f1d]">邮箱</label>
-                    <Input
-                      type="email"
-                      name="email"
-                      value={formData.email}
-                      onChange={handleChange}
-                      placeholder="you@example.com"
-                      disabled={loading}
-                      className="h-12 rounded-lg border-[#eadbd6] bg-white/90 px-4"
-                      autoComplete="email"
-                    />
-                  </div>
+                  {registerMethod === "sms" ? (
+                    <>
+                      <div>
+                        <label className="mb-2 block text-sm font-semibold text-[#271f1d]">手机号</label>
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-12 items-center rounded-lg border border-[#eadbd6] bg-[#fff7f5] px-3 text-sm font-medium text-[#7b635d]">
+                            +86
+                          </span>
+                          <Input
+                            type="tel"
+                            inputMode="numeric"
+                            maxLength={11}
+                            name="phone"
+                            value={formData.phone}
+                            onChange={handleChange}
+                            placeholder="请输入 11 位手机号"
+                            disabled={loading}
+                            autoComplete="tel"
+                            className="h-12 flex-1 rounded-lg border-[#eadbd6] bg-white/90 px-4"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-2 block text-sm font-semibold text-[#271f1d]">短信验证码</label>
+                        <div className="flex gap-2">
+                          <Input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            name="smsCode"
+                            value={formData.smsCode}
+                            onChange={handleChange}
+                            placeholder="6 位验证码"
+                            disabled={loading}
+                            autoComplete="one-time-code"
+                            className="h-12 flex-1 rounded-lg border-[#eadbd6] bg-white/90 px-4 font-mono tracking-widest"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={handleSendSmsCode}
+                            disabled={smsSending || countdown > 0 || loading}
+                            className="h-12 shrink-0 rounded-lg border-[#eadbd6] bg-white px-4 text-sm font-semibold text-[#ff2442] hover:bg-[#fff0ef] disabled:text-[#9d8580]"
+                          >
+                            {smsSending
+                              ? "发送中..."
+                              : countdown > 0
+                                ? `${countdown}s 后重试`
+                                : "获取验证码"}
+                          </Button>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-[#271f1d]">邮箱</label>
+                      <Input
+                        type="email"
+                        name="email"
+                        value={formData.email}
+                        onChange={handleChange}
+                        placeholder="you@example.com"
+                        disabled={loading}
+                        className="h-12 rounded-lg border-[#eadbd6] bg-white/90 px-4"
+                        autoComplete="email"
+                      />
+                    </div>
+                  )}
 
                   <div>
                     <label className="mb-2 block text-sm font-semibold text-[#271f1d]">
@@ -300,7 +539,11 @@ function RegisterContent() {
                     disabled={loading}
                     className="gradient-btn mt-6 h-12 w-full text-white"
                   >
-                    {loading ? "注册中..." : "注册并发送验证链接"}
+                    {loading
+                      ? "注册中..."
+                      : registerMethod === "sms"
+                        ? "注册并开启餐桌"
+                        : "注册并发送验证链接"}
                     {!loading && <ArrowRight className="ml-2 h-4 w-4" />}
                   </Button>
                 </form>

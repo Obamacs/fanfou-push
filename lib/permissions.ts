@@ -17,7 +17,7 @@ export type ResourceType = "event" | "message" | "coupon" | "report" | "user";
 
 export interface AuthContext {
   userId: string;
-  email: string;
+  email: string | null;
   role: "USER" | "ADMIN";
   canCreateEvents: boolean;
 }
@@ -31,7 +31,7 @@ export async function validateAuth(): Promise<
 > {
   const session = await auth();
 
-  if (!session?.user?.id || !session?.user?.email) {
+  if (!session?.user?.id) {
     return {
       success: false,
       error: NextResponse.json({ error: "未授权" }, { status: 401 }),

@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
       select: {
         id: true,
         email: true,
+        phone: true,
         name: true,
         city: true,
         gender: true,

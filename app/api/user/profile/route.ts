@@ -14,6 +14,7 @@ function isSafeImageUrl(url: string): boolean {
 const PROFILE_SELECT = {
   id: true,
   email: true,
+  phone: true,
   name: true,
   isOnboarded: true,
   role: true,

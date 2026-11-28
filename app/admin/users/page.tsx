@@ -17,7 +17,8 @@ import {
 
 interface User {
   id: string;
-  email: string;
+  email: string | null;
+  phone?: string | null;
   name: string;
   city: string;
   gender: string | null;
@@ -157,9 +158,11 @@ export default function UsersPage() {
   };
 
   const filteredUsers = users.filter((user) => {
+    const q = searchQuery.toLowerCase();
     const matchesSearch =
-      user.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      user.name.toLowerCase().includes(searchQuery.toLowerCase());
+      (user.email || "").toLowerCase().includes(q) ||
+      (user.phone || "").toLowerCase().includes(q) ||
+      user.name.toLowerCase().includes(q);
     const matchesFilter = !filterBanned || user.isBanned;
     return matchesSearch && matchesFilter;
   });
@@ -221,7 +224,12 @@ export default function UsersPage() {
                   <td className="px-6 py-4">
                     <div>
                       <p className="text-white font-medium">{user.name}</p>
-                      <p className="text-[#B8A099] text-sm">{user.email}</p>
+                      <p className="text-[#B8A099] text-sm">
+                        {user.phone || user.email || "-"}
+                      </p>
+                      {user.phone && user.email && (
+                        <p className="text-[#8C7671] text-xs">{user.email}</p>
+                      )}
                     </div>
                   </td>
                   <td className="px-6 py-4 text-[#B8A099]">{user.city}</td>
@@ -317,7 +325,9 @@ export default function UsersPage() {
               <div className="bg-[#1A1311]/70 rounded-xl p-3.5 border border-[#2D1E1A] flex items-center justify-between">
                 <div>
                   <p className="text-white font-semibold text-sm">{selectedUser.name}</p>
-                  <p className="text-[#B8A099] text-xs mt-0.5">{selectedUser.email}</p>
+                  <p className="text-[#B8A099] text-xs mt-0.5">
+                    {selectedUser.phone || selectedUser.email || "-"}
+                  </p>
                 </div>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-[#241918] border border-[#2D1E1A] text-[#B8A099]">
                   {selectedUser.city || "未知城市"}

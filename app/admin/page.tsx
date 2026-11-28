@@ -30,6 +30,7 @@ async function getAdminDashboardData() {
         select: {
           id: true,
           email: true,
+          phone: true,
           name: true,
           isActive: true,
           isBanned: true,
@@ -186,7 +187,8 @@ function RecentUsers({
 }: {
   users: Array<{
     id: string;
-    email: string;
+    email: string | null;
+    phone: string | null;
     name: string | null;
     isActive: boolean;
     isBanned: boolean;
@@ -205,7 +207,7 @@ function RecentUsers({
         >
           <div>
             <p className="text-white font-medium">{user.name || "未命名用户"}</p>
-            <p className="text-[#B8A099] text-sm">{user.email}</p>
+            <p className="text-[#B8A099] text-sm">{user.phone || user.email || "-"}</p>
           </div>
           <div className="flex gap-2">
             {user.isBanned && (

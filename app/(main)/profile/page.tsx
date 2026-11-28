@@ -13,7 +13,8 @@ import { LogOut, Pencil, Sparkles, Check, Copy, Share2, Users, Ticket, Calendar,
 
 interface UserProfile {
   id: string;
-  email: string;
+  email: string | null;
+  phone?: string | null;
   name: string;
   avatarUrl?: string;
   bio?: string;
@@ -264,15 +265,28 @@ export default function ProfilePage() {
                 {profile.avatarUrl ? (
                   <Image src={profile.avatarUrl} alt="头像" fill sizes="96px" className="object-cover" />
                 ) : (
-                  profile.email?.[0]?.toUpperCase() || "U"
+                  profile.name?.[0]?.toUpperCase() || profile.email?.[0]?.toUpperCase() || "U"
                 )}
               </div>
             )}
           </div>
 
+          {profile.phone && (
+            <div className="space-y-2">
+              <label className="block text-sm font-semibold text-[#271f1d]">手机号</label>
+              <div className="rounded-lg bg-[#fff4f1] p-3 text-[#271f1d]">
+                {profile.phone.length === 11
+                  ? `${profile.phone.slice(0, 3)}****${profile.phone.slice(7)}`
+                  : profile.phone}
+              </div>
+            </div>
+          )}
+
           <div className="space-y-2">
             <label className="block text-sm font-semibold text-[#271f1d]">邮箱</label>
-            <div className="rounded-lg bg-[#fff4f1] p-3 text-[#271f1d]">{profile.email}</div>
+            <div className="rounded-lg bg-[#fff4f1] p-3 text-[#271f1d]">
+              {profile.email || "未绑定"}
+            </div>
           </div>
 
           <div className="space-y-2">

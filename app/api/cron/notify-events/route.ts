@@ -81,22 +81,26 @@ export async function GET(request: Request) {
     }
 
     const revealJobs = claimedRevealEvents.flatMap((event) =>
-      event.attendances.map((att) => ({
-        email: att.user.email,
-        name: att.user.name,
-        title: event.title,
-        location: event.address || event.city,
-        url: `${appUrl}/events/${event.id}`,
-      }))
+      event.attendances
+        .filter((att): att is typeof att & { user: { email: string } } => Boolean(att.user.email))
+        .map((att) => ({
+          email: att.user.email,
+          name: att.user.name,
+          title: event.title,
+          location: event.address || event.city,
+          url: `${appUrl}/events/${event.id}`,
+        }))
     );
 
     const remindJobs = claimedRemindEvents.flatMap((event) =>
-      event.attendances.map((att) => ({
-        email: att.user.email,
-        name: att.user.name,
-        title: event.title,
-        url: `${appUrl}/events/${event.id}`,
-      }))
+      event.attendances
+        .filter((att): att is typeof att & { user: { email: string } } => Boolean(att.user.email))
+        .map((att) => ({
+          email: att.user.email,
+          name: att.user.name,
+          title: event.title,
+          url: `${appUrl}/events/${event.id}`,
+        }))
     );
 
     await sendInChunks(revealJobs, 5, (job) =>

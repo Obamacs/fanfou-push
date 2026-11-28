@@ -52,7 +52,7 @@ async function Navbar() {
 
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#ff2442]/10 text-xs font-semibold text-[#ff2442] ring-1 ring-[#ff2442]/10">
-              {session.user?.email?.[0]?.toUpperCase() || "U"}
+              {user.name?.[0]?.toUpperCase() || session.user?.email?.[0]?.toUpperCase() || "U"}
             </div>
             <form action={signOutAction}>
               <Button type="submit" variant="ghost" size="sm" className="rounded-full text-[13px] text-[#8f7772] hover:text-[#271f1d]">

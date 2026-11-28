@@ -63,8 +63,10 @@ enum CouponReason {
 
 model User {
   id                String    @id @default(cuid())
-  email             String    @unique
+  email             String?   @unique
   emailVerified     DateTime?
+  phone             String?   @unique
+  phoneVerified     DateTime?
   passwordHash      String?
   name              String
   age               Int?
