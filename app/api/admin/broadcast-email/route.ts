@@ -133,7 +133,6 @@ export async function POST(req: NextRequest) {
         dryRun: true,
         recipientCount: recipients.length,
         skippedCount,
-        recipients,
       });
     }
 

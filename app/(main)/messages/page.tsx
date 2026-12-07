@@ -24,10 +24,15 @@ export default function MessagesPage() {
 
   useEffect(() => {
     let isMounted = true;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let activeController: AbortController | null = null;
 
     const fetchConversations = async () => {
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
       try {
-        const res = await fetch("/api/messages/conversations");
+        const res = await fetch("/api/messages/conversations", { signal: controller.signal });
         const data = await res.json();
 
         if (!res.ok) {
@@ -41,20 +46,37 @@ export default function MessagesPage() {
           setConversations(data.conversations);
         }
       } catch {
-        if (isMounted) {
+        if (isMounted && !controller.signal.aborted) {
           setError("网络错误，请重试");
         }
       } finally {
         if (isMounted) {
           setLoading(false);
+          if (!document.hidden) {
+            timerId = setTimeout(() => void fetchConversations(), 5000);
+          }
         }
       }
     };
 
     void fetchConversations();
 
+    const handleVisibilityChange = () => {
+      if (!document.hidden && isMounted) {
+        if (timerId) clearTimeout(timerId);
+        void fetchConversations();
+      } else if (timerId) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     return () => {
       isMounted = false;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (timerId) clearTimeout(timerId);
+      activeController?.abort();
     };
   }, []);
 

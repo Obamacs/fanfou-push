@@ -1,302 +1,344 @@
-# 部署清单 - 2026-06-20
+# 消息通知系统 - 部署前检查清单
 
-**状态**: ✅ 准备部署  
-**最后提交**: `c3e2e8a` - Email queuing system with automatic retry  
-**构建状态**: ✅ Compiled successfully
-
----
-
-## ✅ 预部署检查
-
-### 代码质量
-- ✅ TypeScript 编译通过
-- ✅ Next.js 构建成功
-- ✅ 无 linting 错误
-- ✅ 所有提交已推送到 main
-
-### 功能完整性
-- ✅ 第一阶段：安全加固（完成）
-  - 权限系统 ✅
-  - 输入验证 ✅
-  - 审计日志 ✅
-
-- ✅ 第二阶段：邮件系统（完成）
-  - 直接发送模式 ✅
-  - 队列框架 ✅
-  - Server actions ✅
-  - API 端点 ✅
-
-### 关键环境变量检查
-- ✅ `RESEND_API_KEY` - 需要在 Vercel 中设置
-- ✅ `EMAIL_FROM` - 可选（有默认值）
-- ⚠️ `ENABLE_QUEUE_WORKER` - 可选（初期不需要）
+**版本**: 1.0.0  
+**日期**: 2026-12-07  
+**状态**: ✅ 准备部署
 
 ---
 
-## 🚀 Vercel 部署步骤
+## 📋 部署前检查清单
 
-### 步骤 1: Vercel 自动检测（已完成）
-- 代码已推送到 `main` 分支
-- Vercel 已自动触发部署
-- 预期部署时间：2-5 分钟
+### 环境变量配置
 
-### 步骤 2: 设置环境变量（重要！）
+- [ ] `DATABASE_URL` - PostgreSQL 连接字符串
+  ```bash
+  # 验证
+  npx prisma studio  # 应能打开数据库
+  ```
 
-在 Vercel 项目设置中添加：
+- [ ] `NEXTAUTH_SECRET` - 32+ 字符随机密钥
+  ```bash
+  # 生成
+  openssl rand -base64 32
+  ```
 
-```env
-# 必填
-RESEND_API_KEY=re_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+- [ ] `CRON_SECRET` - 32 字符随机密钥
+  ```bash
+  # 生成
+  openssl rand -hex 32
+  ```
 
-# 可选
-EMAIL_FROM=饭否 <noreply@mail.meal-meet.com>
-NEXTAUTH_URL=https://yourdomain.com
-```
+- [ ] `RESEND_API_KEY` - Resend 邮件 API 密钥
+  - [ ] 从 https://resend.com 获取
+  - [ ] 密钥格式: `re_...`
 
-**操作步骤**:
-1. 进入 Vercel 项目 → Settings
-2. Environment Variables
-3. 添加上述变量
-4. 重新部署或等待新部署完成
+- [ ] `EMAIL_FROM` - 邮件发送地址
+  - [ ] 格式: `饭否 <noreply@mail.meal-meet.com>`
 
-### 步骤 3: 部署验证
+- [ ] `NEXTAUTH_URL` - 应用域名
+  - [ ] 生产: `https://meal-meet.com`
+  - [ ] 测试: `https://staging.meal-meet.com`
 
-部署完成后检查：
+### 代码检查
+
+- [ ] `vercel.json` 已更新
+  ```json
+  {
+    "crons": [
+      {"path": "/api/cron/notify-messages", "schedule": "*/5 * * * *"}
+    ]
+  }
+  ```
+
+- [ ] `prisma/schema.prisma` 已修改
+  - [ ] User 模型添加了 notifications 和 notificationSettings
+  - [ ] DirectMessage 模型添加了 emailLogs
+
+- [ ] 新增的 API 路由存在
+  - [ ] `app/api/notifications/route.ts`
+  - [ ] `app/api/notifications/[id]/route.ts`
+  - [ ] `app/api/notifications/mark-all-read/route.ts`
+  - [ ] `app/api/notifications/unread-count/route.ts`
+  - [ ] `app/api/cron/notify-messages/route.ts`
+
+- [ ] 邮件模板已添加
+  - [ ] `lib/email.ts` 中有 `sendNewMessageEmail()`
+  - [ ] `lib/email.ts` 中有 `sendMatchConfirmedEmail()`
+
+- [ ] 前端组件已创建
+  - [ ] `app/(main)/components/notification-bell.tsx`
+  - [ ] `app/(main)/components/notifications-panel.tsx`
+
+### 本地测试
+
+- [ ] 项目编译成功
+  ```bash
+  npm run build
+  # 无编译错误
+  ```
+
+- [ ] Prisma Client 已生成
+  ```bash
+  npx prisma generate
+  # ✔ Generated Prisma Client
+  ```
+
+- [ ] 数据库迁移已执行
+  ```bash
+  npx prisma migrate deploy
+  # 或 npx prisma migrate dev
+  ```
+
+- [ ] 新表已创建
+  ```bash
+  npx prisma studio
+  # 检查：Notification, NotificationSettings, MessageEmailLog
+  ```
+
+- [ ] 通知 API 可访问
+  ```bash
+  npm run dev
+  curl http://localhost:3000/api/notifications
+  # 返回 200 和通知列表
+  ```
+
+- [ ] Cron 任务可手动触发
+  ```bash
+  curl -H "Authorization: Bearer YOUR_CRON_SECRET" \
+    http://localhost:3000/api/cron/notify-messages
+  # 返回 200 和执行统计
+  ```
+
+### 安全检查
+
+- [ ] 所有 API 都有身份验证
+  - [ ] `requireAuth()` 检查已添加
+  - [ ] `requireAdmin()` 检查已添加
+  - [ ] Cron 有 `CRON_SECRET` 验证
+
+- [ ] 防重复机制已验证
+  - [ ] `MessageEmailLog` 表有 `UNIQUE([messageId, userId])`
+  - [ ] Cron 中有原子操作检查
+
+- [ ] HTML 转义已实现
+  - [ ] 邮件模板中有 `escapeHtml()`
+  - [ ] 防止 XSS 攻击
+
+- [ ] 权限检查已验证
+  - [ ] 用户只能访问自己的通知
+  - [ ] 消息权限检查包括 "已见面 OR 活跃配对"
+
+### 文档检查
+
+- [ ] 文档已创建
+  - [ ] `QUICK_START.md` - 快速开始指南
+  - [ ] `NOTIFICATION_SYSTEM_SUMMARY.md` - 完整总结
+  - [ ] `NOTIFICATION_SYSTEM_DEPLOYMENT.md` - 部署指南
+  - [ ] `.env.example` - 环境变量参考
+
+- [ ] 脚本已创建
+  - [ ] `scripts/deploy-notification-system.sh` - 部署脚本
+
+---
+
+## 🚀 部署步骤
+
+### Step 1: 最终确认（5 分钟）
 
 ```bash
-# 1. 检查部署状态
-curl https://yourdomain.com/api/health
+# 1. 确认所有环境变量已配置
+echo $DATABASE_URL
+echo $CRON_SECRET
+echo $RESEND_API_KEY
 
-# 2. 测试邮件队列 API
-curl https://yourdomain.com/api/queue
+# 2. 确认代码无未提交的更改
+git status
+# 应该是 "nothing to commit, working tree clean"
 
-# 预期返回:
-# {
-#   "success": true,
-#   "stats": {
-#     "pending": 0,
-#     "active": 0,
-#     "completed": 0,
-#     "failed": 0,
-#     "status": "Using direct email sending (queue-worker disabled)"
-#   }
-# }
-
-# 3. 测试登录流程
-# - 进入应用
-# - 尝试登录
-# - 检查邮件是否收到
+# 3. 确认最新代码已 pull
+git pull origin main
 ```
 
----
-
-## 📊 部署信息
-
-### 提交历史
-```
-c3e2e8a feat: implement email queuing system with automatic retry
-954c419 feat: phase 2 - email system improvements and framework setup
-612ad66 fix: phase 1 security hardening - permissions, validation, and audit logs
-```
-
-### 代码变更统计
-```
-Files changed: 20+
-Lines added: ~3000+
-Lines removed: ~200
-
-关键文件:
-- app/api/queue/route.ts (NEW) - 邮件队列 API
-- app/actions/email.ts (UPDATED) - Server action 包装器
-- app/api/auth/magic-link/route.ts (UPDATED) - 使用 queueMagicLinkEmail()
-- app/api/auth/register/route.ts (UPDATED) - 使用 queueMagicLinkEmail()
-- queue-worker.js (NEW) - 可选的 Bull worker
-- EMAIL_SYSTEM_IMPLEMENTATION.md (NEW) - 完整文档
-- lib/permissions.ts (NEW) - 权限系统
-- lib/validation.ts (NEW) - Zod 验证
-```
-
----
-
-## 🔒 安全考虑
-
-### ✅ 已实现
-- ✅ 权限检查：所有管理 API 受保护
-- ✅ 输入验证：所有 API 输入都经过 Zod 验证
-- ✅ 速率限制：magic-link endpoint 有速率限制
-- ✅ 审计日志：所有管理操作都被记录
-- ✅ Token 过期：Magic link 15 分钟过期
-
-### ⚠️ 部署时检查
-- ✅ `RESEND_API_KEY` 只在 Vercel Environment Variables 中设置（不在代码中）
-- ✅ `NEXTAUTH_URL` 设置为正确的生产域名
-- ✅ HTTPS 启用（Vercel 自动）
-- ✅ CORS 配置检查（如果需要）
-
----
-
-## 📈 性能基准
-
-### API 响应时间（直接发送模式）
-```
-/api/auth/magic-link: 5-10s (包含 Resend API)
-/api/auth/register: 5-10s (包含 Resend API)
-/api/queue: < 100ms
-```
-
-### 数据库性能
-```
-查询优化: ✅ 使用 include 预加载关联
-N+1 查询: ✅ 已优化
-事务保护: ✅ 关键操作使用事务
-```
-
----
-
-## 🚦 部署后验证清单
-
-### 立即验证（部署后 5 分钟）
-- [ ] Vercel 显示"Ready"状态
-- [ ] 应用可以访问（https://yourdomain.com）
-- [ ] `/api/queue` 端点响应正常
-- [ ] 没有 500 错误
-
-### 功能验证（部署后 15 分钟）
-- [ ] 注册页面加载
-- [ ] 输入邮箱并点击登录
-- [ ] 邮件正确发送
-- [ ] 邮件包含有效的登录链接
-- [ ] 点击链接可以成功登录
-
-### 生产监控（部署后持续）
-- [ ] 监控错误日志（Vercel 看板）
-- [ ] 检查邮件送达率
-- [ ] 监控 API 响应时间
-- [ ] 收集用户反馈
-
----
-
-## 🆘 故障排除
-
-### 邮件未送达
-
-**检查清单**:
-1. RESEND_API_KEY 是否正确设置？
-   ```bash
-   # Vercel 设置中验证
-   ```
-
-2. 邮箱地址是否正确？
-   ```
-   用户输入是否验证了格式？
-   ```
-
-3. Resend 是否有故障？
-   ```bash
-   # 检查 Resend 状态页
-   https://status.resend.com
-   ```
-
-4. 检查日志
-   ```bash
-   # Vercel 看板 → Deployments → 选择部署 → Logs
-   ```
-
-### API 错误
-
-**常见错误**:
-
-```
-401 Unauthorized
-→ NEXTAUTH_URL 错误或 session 过期
-
-403 Forbidden
-→ 权限不足（管理 API）
-
-500 Internal Server Error
-→ 检查 Vercel 日志，查找详细错误信息
-```
-
----
-
-## 📞 回滚计划
-
-如果需要快速回滚：
+### Step 2: 本地最后验证（10 分钟）
 
 ```bash
-# 1. 在 Vercel 中选择上一个成功的部署
-#    Deployments → 选择上一个 ✅ 状态的部署 → Promote to Production
+# 1. 完全重新编译
+npm run build
 
-# 2. 或者推送回滚提交
-git revert c3e2e8a
+# 2. 检查是否有编译错误
+# 应该看到：
+# ✓ Compiled successfully
+# ✓ Generated Prisma Client
+
+# 3. 本地启动验证（可选）
+npm run dev
+# 访问 http://localhost:3000
+# 检查是否有运行时错误
+```
+
+### Step 3: 推送到 Git（3 分钟）
+
+```bash
+# 添加所有更改
+git add .
+
+# 提交（包含清晰的消息）
+git commit -m "feat: add notification system with cron jobs
+
+- Add Notification, NotificationSettings, MessageEmailLog models
+- Expand message permissions (match members can chat before event)
+- Create 5 notification API endpoints
+- Add email notification templates
+- Implement notify-messages Cron task
+- Add frontend notification components
+- Configure vercel.json for automatic Cron execution"
+
+# 推送到主分支
 git push origin main
 ```
 
----
+### Step 4: Vercel 部署（5 分钟）
 
-## 📊 部署后指标
+**选项 A: 自动部署（推荐）**
+- [ ] 在 Vercel Dashboard 中查看部署进度
+- [ ] 等待部署完成（绿色 ✓）
+- [ ] 检查构建日志无错误
 
-### 成功指标
-- ✅ 用户能正常登录
-- ✅ 邮件送达率 > 95%
-- ✅ API 响应时间 < 10 秒
-- ✅ 错误率 < 1%
+**选项 B: 手动部署**
+```bash
+vercel deploy --prod
+# 等待部署完成
+```
 
-### 需要关注的指标
-- 📈 邮件送达时间（目标：< 2 分钟）
-- 📈 API 错误率（目标：< 0.1%）
-- 📈 用户登录成功率（目标：> 98%）
+### Step 5: 生产验证（5 分钟）
 
----
+```bash
+# 1. 检查 API 可访问
+curl https://meal-meet.com/api/notifications
 
-## 🎯 后续计划
+# 2. 查看 Cron 任务状态
+vercel logs --source=cron
 
-### 立即（部署后）
-- [ ] 监控部署日志
-- [ ] 测试邮件功能
-- [ ] 收集初始用户反馈
+# 3. 检查数据库是否正确初始化
+# 在 Supabase Dashboard 查看表
 
-### 短期（1 周）
-- [ ] 如果需要，启用队列模式（Redis + queue-worker）
-- [ ] 添加邮件模板版本控制
-- [ ] 设置邮件送达监控告警
-
-### 中期（1-2 周）
-- [ ] 完成剩余管理员路由升级（第一阶段）
-- [ ] 添加权限缓存（第二阶段）
-- [ ] 实现日志规范化（第二阶段）
+# 4. 发送测试消息并验证邮件
+# 应在 5-10 分钟内收到邮件
+```
 
 ---
 
-## ✅ 部署确认
+## 🔄 部署后验证
 
-**部署日期**: 2026-06-20  
-**部署者**: Claude Code  
-**部署方式**: Vercel (自动)  
-**部署分支**: main  
-**部署提交**: c3e2e8a  
+### 功能验证
 
-**部署前最终检查**:
-- ✅ 代码已审查
-- ✅ 构建已验证
-- ✅ 安全检查已通过
-- ✅ 文档已完成
-- ✅ 环境变量已确认
+- [ ] **消息权限扩展**
+  - [ ] 配对用户可以提前聊天
+  - [ ] 错误提示已更新
 
-**预期上线时间**: 立即（2-5 分钟）  
-**预期可用时间**: 2026-06-20 北京时间
+- [ ] **应用内通知**
+  - [ ] 发送消息后创建通知
+  - [ ] 通知 API 返回正确数据
+  - [ ] 未读计数正确
+
+- [ ] **邮件提醒**
+  - [ ] Cron 任务每 5 分钟运行
+  - [ ] 新消息 5-10 分钟内发送邮件
+  - [ ] 防重复机制生效
+
+- [ ] **用户偏好**
+  - [ ] 用户可以关闭邮件提醒
+  - [ ] 关闭后不再收到邮件（但仍有应用内通知）
+
+### 性能监控
+
+- [ ] **Cron 执行时间** < 30 秒
+  ```
+  vercel logs --source=cron
+  # 查看每次执行的耗时
+  ```
+
+- [ ] **数据库查询** 无 N+1 问题
+  - [ ] 使用了适当的索引
+  - [ ] 查询响应时间 < 1000ms
+
+- [ ] **邮件发送** 100% 成功率
+  ```
+  Resend Dashboard → 查看发送统计
+  ```
+
+### 错误监控
+
+- [ ] 设置 Vercel 告警
+  - [ ] Cron 任务失败时通知
+  - [ ] 500 错误时通知
+
+- [ ] 配置 Resend 告警
+  - [ ] 邮件发送失败时通知
 
 ---
 
-## 📚 相关文档
+## ⚠️ 回滚计划
 
-- `EMAIL_SYSTEM_IMPLEMENTATION.md` - 邮件系统完整指南
-- `PHASE1_COMPLETION_SUMMARY.md` - 第一阶段总结
-- `PHASE2_EMAIL_QUEUE_STATUS.md` - 第二阶段邮件系统状态
-- `PHASE2_QUICK_START.md` - 快速启动指南
+如果需要紧急回滚：
+
+```bash
+# 1. 恢复到之前的 commit
+git revert HEAD
+
+# 2. 推送
+git push origin main
+
+# 3. Vercel 自动重新部署
+# 完成后，系统恢复到之前版本
+```
+
+**回滚时间**: 约 5-10 分钟
 
 ---
 
-**状态**: ✅ 准备好部署  
-**下一步**: Vercel 自动部署（正在进行）
+## 📊 预期影响
 
+| 方面 | 影响 | 级别 |
+|------|------|------|
+| 用户体验 | 新增通知和邮件功能 | 低 |
+| 系统性能 | Cron 任务每 5 分钟运行 | 低 |
+| 数据库 | 新增 3 个表 | 低 |
+| API 响应 | 消息 API 多 1 个查询 | 低 |
+| 邮件成本 | 每个新消息发送 1 封邮件 | 中 |
+
+---
+
+## ✅ 最终确认
+
+在点击"部署"之前，请确认：
+
+- [ ] 所有上述检查项已完成
+- [ ] 没有遗漏的配置
+- [ ] 代码已经过 review
+- [ ] 团队成员已知悉此部署
+- [ ] 有应急计划（回滚方案）
+
+---
+
+## 📞 部署支持
+
+| 问题 | 联系方式 |
+|------|--------|
+| 编译错误 | 查看构建日志 → `npm run build` 本地重现 |
+| 数据库错误 | Supabase Dashboard → 查看数据库状态 |
+| Cron 不执行 | Vercel Logs → 查看 Cron 执行日志 |
+| 邮件未发送 | Resend Dashboard → 查看发送日志 |
+
+---
+
+## 🎉 准备好了吗？
+
+**如果所有检查项都已完成 ✅，你可以安全地部署此系统！**
+
+---
+
+**最后更新**: 2026-12-07  
+**下一步**: 执行 "部署步骤" 中的 Step 1-5
+
+Good luck! 🚀

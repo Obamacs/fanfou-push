@@ -11,5 +11,15 @@
       "destination": "https://meal-meet.com/:path*",
       "permanent": true
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/notify-events",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/notify-messages",
+      "schedule": "*/5 * * * *"
+    }
   ]
 }

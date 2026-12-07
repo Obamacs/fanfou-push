@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const navItems = [
   { href: "/admin", label: "仪表板", exact: true },
   { href: "/admin/users", label: "用户" },
+  { href: "/admin/broadcast", label: "邮件群发" },
   { href: "/admin/events", label: "活动" },
   { href: "/admin/orders", label: "订单核对" },
   { href: "/admin/invites", label: "邀请管理" },

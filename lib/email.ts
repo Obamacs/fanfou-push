@@ -170,3 +170,111 @@ export async function sendEventReminderEmail(email: string, userName: string, ev
     console.error("Failed to send reminder email:", err);
   }
 }
+
+export async function sendNewMessageEmail(
+  email: string,
+  recipientName: string,
+  senderName: string,
+  messagePreview: string,
+  conversationUrl: string
+) {
+  const resend = getResend();
+  const safeName = escapeHtml(recipientName);
+  const safeSender = escapeHtml(senderName);
+  const safePreview = escapeHtml(messagePreview.substring(0, 100));
+  const safeUrl = escapeHtml(conversationUrl);
+
+  try {
+    const response = await resend.emails.send({
+      from: EMAIL_FROM,
+      to: email,
+      subject: `💬 ${safeSender} 给你发来了新消息`,
+      html: `
+        <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto; color: #2D2420;">
+          <h1 style="color: #FF2442;">饭否 🍚</h1>
+          <h2>${safeName}，你有一条新消息！</h2>
+          <p><strong>${safeSender}</strong> 给你发来了消息：</p>
+          <div style="background-color: #FFF5F3; padding: 16px; border-radius: 12px; margin: 20px 0; border-left: 4px solid #FF2442;">
+            <p style="margin: 0; font-style: italic; color: #666;">"${safePreview}"${messagePreview.length > 100 ? '...' : ''}</p>
+          </div>
+          <p>点击下面的按钮立即查看完整消息和对方的个人资料：</p>
+          <a href="${safeUrl}"
+             style="display: inline-block; padding: 14px 32px;
+                    background-color: #FF2442; color: #fff;
+                    text-decoration: none; border-radius: 8px;
+                    font-weight: 600; margin: 16px 0;">
+            查看消息
+          </a>
+          <p style="color: #888; font-size: 13px; margin-top: 20px;">
+            如果你不想收到消息提醒邮件，可以在设置中调整通知偏好。
+          </p>
+        </div>
+      `,
+    });
+
+    if (response.error) {
+      console.error("Resend API returned error for new message email:", response.error);
+      throw response.error;
+    }
+
+    return response.data;
+  } catch (err) {
+    console.error("Failed to send new message email:", err);
+    throw err;
+  }
+}
+
+export async function sendMatchConfirmedEmail(
+  email: string,
+  userName: string,
+  matchPartnerName: string,
+  eventTitle: string,
+  eventDate: string,
+  conversationUrl: string
+) {
+  const resend = getResend();
+  const safeName = escapeHtml(userName);
+  const safePartner = escapeHtml(matchPartnerName);
+  const safeTitle = escapeHtml(eventTitle);
+  const safeUrl = escapeHtml(conversationUrl);
+
+  try {
+    const response = await resend.emails.send({
+      from: EMAIL_FROM,
+      to: email,
+      subject: `🎉 配对确认！${safePartner} 已确认与你一起参加 ${safeTitle}`,
+      html: `
+        <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto; color: #2D2420;">
+          <h1 style="color: #FF2442;">饭否 🍚</h1>
+          <h2>${safeName}，恭喜！</h2>
+          <p>${safePartner} 已确认与你一起参加：</p>
+          <div style="background-color: #FFF5F3; padding: 16px; border-radius: 12px; margin: 20px 0;">
+            <h3 style="margin: 0 0 8px 0; color: #FF2442;">${safeTitle}</h3>
+            <p style="margin: 0; color: #666;">📅 ${eventDate}</p>
+          </div>
+          <p>现在你们可以在聊天中沟通详情、分享期待，为见面做好准备！</p>
+          <a href="${safeUrl}"
+             style="display: inline-block; padding: 14px 32px;
+                    background-color: #FF2442; color: #fff;
+                    text-decoration: none; border-radius: 8px;
+                    font-weight: 600; margin: 16px 0;">
+            开始聊天
+          </a>
+          <p style="color: #888; font-size: 13px;">
+            期待你们的精彩故事！有任何问题，随时联系我们。
+          </p>
+        </div>
+      `,
+    });
+
+    if (response.error) {
+      console.error("Resend API returned error for match confirmed email:", response.error);
+      throw response.error;
+    }
+
+    return response.data;
+  } catch (err) {
+    console.error("Failed to send match confirmed email:", err);
+    throw err;
+  }
+}

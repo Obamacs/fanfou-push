@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const [receiver, isBlocked, sharedEventsCount] = await Promise.all([
+    const [receiver, isBlocked, sharedEventsCount, matchGroupCount] = await Promise.all([
       db.user.findUnique({
         where: { id: receiverId },
         select: { id: true, isBanned: true, isActive: true },
@@ -73,6 +73,16 @@ export async function POST(req: NextRequest) {
           ],
         },
       }),
+      db.match.count({
+        where: {
+          status: { in: ["PENDING", "CONFIRMED"] },
+          expiresAt: { gt: new Date() },
+          AND: [
+            { members: { some: { userId: senderId } } },
+            { members: { some: { userId: receiverId } } },
+          ],
+        },
+      }),
     ]);
 
     if (!receiver || receiver.isBanned || !receiver.isActive) {
@@ -89,9 +99,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (sharedEventsCount === 0) {
+    if (sharedEventsCount === 0 && matchGroupCount === 0) {
       return NextResponse.json(
-        { error: "破冰从见面开始！私聊将在你们共同参加的聚餐开始后解锁。" },
+        { error: "破冰从配对开始！与配对用户聊天将在你们被匹配后解锁。" },
         { status: 403 }
       );
     }
@@ -106,6 +116,18 @@ export async function POST(req: NextRequest) {
         sender: {
           select: { id: true, name: true, avatarUrl: true },
         },
+      },
+    });
+
+    // 创建应用内通知
+    await db.notification.create({
+      data: {
+        userId: receiverId,
+        type: "NEW_MESSAGE",
+        title: `${message.sender.name} 发来了新消息`,
+        content: message.content.substring(0, 100),
+        link: `/messages/${senderId}`,
+        dataJson: { senderId, messageId: message.id },
       },
     });
 
