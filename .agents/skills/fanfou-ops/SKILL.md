@@ -152,7 +152,30 @@ Example `/tmp/broadcast.json`:
 ```
 Omit unused keys inside `filter` (or omit `filter` altogether to target all active, non-banned registered email users excluding test/admin domains).
 
-## 5. Verification Checklist
+## 5. Weekly Operations Playbook (Standard SOP)
+
+Reusable templates live in `.agents/skills/fanfou-ops/examples/`:
+- [event-thursday-dinner.json](./examples/event-thursday-dinner.json) — Weekly Thursday 6-seat dinner template
+- [broadcast-event-invite.json](./examples/broadcast-event-invite.json) — New event launch invitation email
+- [broadcast-seat-fill.json](./examples/broadcast-seat-fill.json) — Targeted seat-fill reminder excluding already-registered users
+
+Standard weekly cadence (Asia/Shanghai):
+1. **Daily 09:30 (Automated via GitHub Actions -> Feishu)**:
+   - `.github/workflows/ops-automation.yml` checks `/api/health` and triggers `GET /api/cron/ops-digest?mode=daily`, pushing new signups, open seats, pending orders/refunds, reports, and email stats to Feishu.
+   - Manual equivalent: `npm run ops -- digest --mode daily` (add `--dry-run` to preview without sending).
+2. **Monday 10:00 (Weekly Review & Thursday Launch)**:
+   - Automated weekly digest runs `GET /api/cron/ops-digest?mode=weekly`.
+   - Agent checks `npm run ops -- events --status UPCOMING`. If no Thursday event exists yet, prepare an event payload from `event-thursday-dinner.json`, run `npm run ops -- event-create --file <json>` (`dryRun`), present preview to the user, and publish with `--execute` once confirmed.
+   - Follow up with a `dryRun` preview of `broadcast-event-invite.json` targeting the event city; send with `--execute` after user approval.
+3. **Wednesday 18:00 (Seat-Fill Check)**:
+   - Run `npm run ops -- summary --days 3 --no-emails`.
+   - If any Thursday event has `seatsRemaining > 0`, draft `broadcast-seat-fill.json` with `filter.excludeEventId` set to that event ID, run `dryRun`, and send after user approval.
+4. **Thursday (Event Day)**:
+   - Existing cron `/api/cron/notify-events` handles 24h restaurant reveal emails and 3h reminders automatically.
+5. **Friday 12:00 (Post-Event Wrap-Up)**:
+   - Run `npm run ops -- summary --days 7` to review attendance, `EventReview` scores/comments, and `eligibleRefundOrders`. Present refund checklist to the user for approval.
+
+## 6. Verification Checklist
 
 After any operational write or release:
 1. Confirm HTTP `200`/`201` output from `npm run ops`.

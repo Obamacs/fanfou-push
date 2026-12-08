@@ -1,0 +1,80 @@
+name: Fanfou Ops Automation
+
+on:
+  schedule:
+    # Daily 09:30 Asia/Shanghai (01:30 UTC) — Daily operational digest to Feishu
+    - cron: "30 1 * * *"
+    # Weekly Monday 10:00 Asia/Shanghai (02:00 UTC) — Weekly review & Thursday launch reminder
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Digest mode (daily or weekly)"
+        required: true
+        default: "daily"
+        type: choice
+        options:
+          - daily
+          - weekly
+      dry_run:
+        description: "Preview digest without pushing to Feishu"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  ops-digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check production health
+        run: |
+          status=$(curl -sS -o /tmp/health.json -w "%{http_code}" https://meal-meet.com/api/health)
+          cat /tmp/health.json
+          echo ""
+          if [ "$status" -ne 200 ]; then
+            echo "Health check failed with HTTP $status"
+            exit 1
+          fi
+
+      - name: Determine digest mode
+        id: config
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE_CRON: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ github.event.inputs.mode }}
+          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "mode=${INPUT_MODE:-daily}" >> "$GITHUB_OUTPUT"
+            echo "dry_run=${INPUT_DRY_RUN:-false}" >> "$GITHUB_OUTPUT"
+          elif [ "$SCHEDULE_CRON" = "0 2 * * 1" ]; then
+            echo "mode=weekly" >> "$GITHUB_OUTPUT"
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=daily" >> "$GITHUB_OUTPUT"
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Trigger operational digest
+        env:
+          OPS_API_KEY: ${{ secrets.OPS_API_KEY }}
+          MODE: ${{ steps.config.outputs.mode }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        run: |
+          if [ -z "$OPS_API_KEY" ]; then
+            echo "OPS_API_KEY secret is not configured in GitHub Actions Secrets."
+            exit 1
+          fi
+          status=$(curl -sS -o /tmp/digest.json -w "%{http_code}" \
+            "https://meal-meet.com/api/cron/ops-digest?mode=${MODE}&dryRun=${DRY_RUN}" \
+            -H "Authorization: Bearer ${OPS_API_KEY}")
+          cat /tmp/digest.json
+          echo ""
+          if [ "$status" -ne 200 ]; then
+            echo "Ops digest failed with HTTP $status"
+            exit 1
+          fi

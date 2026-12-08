@@ -1,0 +1,14 @@
+{
+  "subject": "周四饭局还差最后 2 个席位，一起来吃顿好饭吧！🍽️",
+  "paragraphs": [
+    "你好呀！",
+    "本周四晚的同城 6 人盲盒晚餐已经有几位新朋友确认赴约，目前还余最后 2 个席位。",
+    "现在支持手机号码 + 短信验证码秒速登录报名，点击下方按钮即可查看详情并加入本桌！"
+  ],
+  "ctaText": "立即补位报名",
+  "ctaUrl": "https://meal-meet.com/events",
+  "filter": {
+    "city": "长沙",
+    "excludeEventId": "<replace-with-upcoming-event-id>"
+  }
+}

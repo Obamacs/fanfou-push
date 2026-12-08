@@ -24,6 +24,7 @@ Full operations runbook & API schemas live in `.agents/skills/fanfou-ops/SKILL.m
 - **CLI Entrypoint**: `scripts/ops.ts` (`npm run ops -- <command>`), authenticated via `OPS_API_KEY` from local `.env` (must match Vercel Production `OPS_API_KEY`).
 - **Key Endpoints** (all authenticated by `requireAdminOrOpsKey` in `lib/api-helpers.ts` and logged to `AdminAuditLog`):
   - `GET /api/admin/ops-summary` (`npm run ops -- summary [--days 7] [--feishu]`) — collect users, upcoming event seats, pending orders/refunds, reports, reviews, and Resend email stats.
+  - `GET /api/cron/ops-digest` (`npm run ops -- digest [--mode daily|weekly] [--dry-run]`) — generate and push daily/weekly operational digests to Feishu (also scheduled via `.github/workflows/ops-automation.yml`).
   - `GET /api/admin/broadcast-email` (`npm run ops -- emails [--date YYYY-MM-DD | --days 14]`) — query Resend delivery statistics and audit history.
   - `POST /api/admin/broadcast-email` (`npm run ops -- broadcast --file <json> [--execute]`) — targeted user email broadcast (supports city, onboarding, no-phone, and event-exclusion filters).
   - `GET /api/admin/events` (`npm run ops -- events [--status UPCOMING] [--city 长沙]`) — list events.

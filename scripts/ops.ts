@@ -132,6 +132,7 @@ function printHelp(): void {
 命令:
   health                                         检查线上 /api/health 数据库连通性
   summary [--days 7] [--feishu] [--no-emails]    拉取运营汇总（用户/活动/订单/举报/邮件）
+  digest [--mode daily|weekly] [--dry-run]       触发飞书运营简报（日报/周报，支持 --dry-run 预览）
   emails [--date YYYY-MM-DD | --days 14] [--items] 查询 Resend 邮件送达统计与审计日志
   events [--status UPCOMING] [--city 长沙]       列出后台活动
   event-create --file <json> [--execute]         创建活动（默认 dryRun，加 --execute 才真正发布）
@@ -172,6 +173,16 @@ async function main(): Promise<void> {
       if (hasFlag(args, "--no-emails")) params.set("includeEmails", "false");
       const qs = params.toString();
       await callApi(baseUrl, `/api/admin/ops-summary${qs ? `?${qs}` : ""}`);
+      return;
+    }
+
+    case "digest": {
+      const params = new URLSearchParams();
+      const mode = getFlagValue(args, "--mode");
+      if (mode) params.set("mode", mode);
+      if (hasFlag(args, "--dry-run")) params.set("dryRun", "true");
+      const qs = params.toString();
+      await callApi(baseUrl, `/api/cron/ops-digest${qs ? `?${qs}` : ""}`);
       return;
     }
 
