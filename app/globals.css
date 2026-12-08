@@ -134,6 +134,10 @@
 }
 
 @layer components {
+  .font-editorial {
+    font-family: 'Songti SC', 'STSong', 'Noto Serif SC', 'Source Han Serif SC', Georgia, serif;
+  }
+
   .btn-brand {
     @apply bg-[#ff2442] text-white font-semibold rounded-lg px-6 py-3 hover:bg-[#ee1838] transition-all duration-200 shadow-sm hover:shadow-md active:scale-95;
   }
