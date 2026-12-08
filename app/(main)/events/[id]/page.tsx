@@ -492,6 +492,7 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                   initialAlipayQRCodeUrl={runtimeSettings.alipayQRCodeUrl}
                   initialUserBilling={{
                     hasPro,
+                    phone: currentUser.phone ?? null,
                     refundMethod: (currentUser.refundMethod as "WECHAT" | "ALIPAY" | null) ?? null,
                     refundAccount: currentUser.refundAccount ?? null,
                     refundRealName: currentUser.refundRealName ?? null,

@@ -44,6 +44,7 @@ export async function POST(
     const userId = authResult.userId;
 
     let couponCode: string | null = null;
+    let phone: string | null = null;
     let refundMethod: string | null = null;
     let refundAccount: string | null = null;
     let refundRealName: string | null = null;
@@ -51,6 +52,9 @@ export async function POST(
       const body = await req.json();
       if (typeof body?.couponCode === "string" && body.couponCode.trim()) {
         couponCode = body.couponCode.trim().toUpperCase();
+      }
+      if (typeof body?.phone === "string" && body.phone.trim()) {
+        phone = body.phone.replace(/\D/g, "").trim();
       }
       if (typeof body?.refundMethod === "string" && body.refundMethod.trim()) {
         refundMethod = body.refundMethod.trim().toUpperCase();
@@ -65,6 +69,9 @@ export async function POST(
       // Body might be empty
     }
 
+    if (phone && !/^1[3-9]\d{9}$/.test(phone)) {
+      return NextResponse.json({ error: "请输入有效的 11 位中国大陆手机号" }, { status: 400 });
+    }
     if (refundAccount && refundAccount.length > 100) {
       return NextResponse.json({ error: "退款账号长度不能超过100字" }, { status: 400 });
     }
@@ -90,6 +97,7 @@ export async function POST(
         where: { id: userId },
         select: {
           role: true,
+          phone: true,
           isPro: true,
           proExpireAt: true,
           subscriptionStatus: true,
@@ -128,11 +136,18 @@ export async function POST(
       );
     }
 
+    const currentPhone = phone || user?.phone || null;
     const currentRefundMethod = refundMethod || user?.refundMethod;
     const currentRefundAccount = refundAccount || user?.refundAccount;
     const currentRefundRealName = refundRealName || user?.refundRealName;
 
     if (event.priceAmount > 0) {
+      if (!currentPhone || !/^1[3-9]\d{9}$/.test(currentPhone)) {
+        return NextResponse.json(
+          { error: "请填写有效的 11 位联系手机号，方便活动成桌提醒与现场联络。" },
+          { status: 400 }
+        );
+      }
       if (!currentRefundMethod || !currentRefundAccount || !currentRefundRealName) {
         return NextResponse.json(
           { error: "为保障您的履约保证金可原路退回，请提供完整的退款微信/支付宝账户及姓名。" },
@@ -282,11 +297,25 @@ export async function POST(
         }
       }
 
-      // 4. Update User refund info if provided
-      if (refundMethod || refundAccount || refundRealName) {
+      // 4. Update User phone & refund info if provided
+      if (phone && phone !== user?.phone) {
+        const phoneOwner = await tx.user.findUnique({
+          where: { phone },
+          select: { id: true },
+        });
+        if (phoneOwner && phoneOwner.id !== userId) {
+          throw new ReserveBusinessError(
+            "该手机号已绑定其他账号，请直接使用该手机号登录报名或更换手机号",
+            409
+          );
+        }
+      }
+
+      if ((phone && phone !== user?.phone) || refundMethod || refundAccount || refundRealName) {
         await tx.user.update({
           where: { id: userId },
           data: {
+            ...(phone && phone !== user?.phone ? { phone } : {}),
             ...(refundMethod && { refundMethod }),
             ...(refundAccount && { refundAccount }),
             ...(refundRealName && { refundRealName }),

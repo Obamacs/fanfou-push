@@ -11,7 +11,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Check, Copy, QrCode, ClipboardList, Wallet, Sparkles } from "lucide-react";
+import { Check, Copy, QrCode, ClipboardList, Wallet, Sparkles, Smartphone } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { useRouter } from "next/navigation";
 
@@ -27,6 +27,7 @@ interface CouponItem {
 
 interface UserBillingInfo {
   hasPro: boolean;
+  phone?: string | null;
   refundMethod: "WECHAT" | "ALIPAY" | null;
   refundAccount: string | null;
   refundRealName: string | null;
@@ -148,7 +149,11 @@ export function AttendButton({
   const [useCoupon, setUseCoupon] = useState(true);
   const [isPayDetailsDialogOpen, setIsPayDetailsDialogOpen] = useState(false);
 
-  // 退款信息收集状态
+  // 联系手机号与退款信息收集状态
+  const [contactPhone, setContactPhone] = useState(initialUserBilling?.phone ?? "");
+  const [isPhoneMissing, setIsPhoneMissing] = useState(
+    initialUserBilling ? !initialUserBilling.phone : false
+  );
   const [refundMethod, setRefundMethod] = useState<"WECHAT" | "ALIPAY">(
     initialUserBilling?.refundMethod ?? "WECHAT"
   );
@@ -200,10 +205,13 @@ export function AttendButton({
               Boolean(data.user.isPro) ||
               data.user.subscriptionStatus === "ACTIVE"
           );
+          const userPhone = data.user.phone;
           const userRefundMethod = data.user.refundMethod;
           const userRefundAccount = data.user.refundAccount;
           const userRefundRealName = data.user.refundRealName;
 
+          if (userPhone) setContactPhone(userPhone);
+          setIsPhoneMissing(!userPhone);
           if (userRefundMethod) setRefundMethod(userRefundMethod as "WECHAT" | "ALIPAY");
           if (userRefundAccount) setRefundAccount(userRefundAccount);
           if (userRefundRealName) setRefundRealName(userRefundRealName);
@@ -247,6 +255,14 @@ export function AttendButton({
 
   // 确认付款生成订单流程
   const handleConfirmReservation = async () => {
+    const cleanPhone = contactPhone.replace(/\D/g, "").trim();
+    if (priceAmount > 0 && isPhoneMissing) {
+      if (!/^1[3-9]\d{9}$/.test(cleanPhone)) {
+        toast.error("请输入有效的 11 位中国大陆手机号，方便活动前通知和现场联络。");
+        return;
+      }
+    }
+
     // 如果有押金且退款信息不完整，做前端强校验
     if (priceAmount > 0 && isRefundInfoMissing) {
       if (!refundAccount.trim()) {
@@ -276,6 +292,7 @@ export function AttendButton({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           couponCode: finalCouponCode,
+          phone: priceAmount > 0 && isPhoneMissing ? cleanPhone : undefined,
           refundMethod: priceAmount > 0 && isRefundInfoMissing ? refundMethod : undefined,
           refundAccount: priceAmount > 0 && isRefundInfoMissing ? refundAccount.trim() : undefined,
           refundRealName: priceAmount > 0 && isRefundInfoMissing ? refundRealName.trim() : undefined,
@@ -296,7 +313,10 @@ export function AttendButton({
         setOrderDepositFee(data.order.depositFee);
         setOrderCouponCode(data.order.couponCode);
 
-        // 如果用户更新了退款信息，同步更新本地状态
+        // 如果用户更新了手机号或退款信息，同步更新本地状态
+        if (priceAmount > 0 && isPhoneMissing) {
+          setIsPhoneMissing(false);
+        }
         if (priceAmount > 0 && isRefundInfoMissing) {
           setIsRefundInfoMissing(false);
         }
@@ -592,6 +612,30 @@ export function AttendButton({
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* 联系手机号补充表单（仅在缺失手机号时展示） */}
+            {priceAmount > 0 && isPhoneMissing && (
+              <div className="bg-[#FFF8F6] p-4 rounded-3xl border border-[#FF2442]/15 space-y-2.5 shadow-2xs">
+                <div className="space-y-1">
+                  <div className="text-xs font-bold text-[#2D2420] flex items-center gap-1.5">
+                    <Smartphone className="w-4 h-4 text-[#FF2442]" />
+                    填写联系手机号（必填）
+                  </div>
+                  <div className="text-[10px] text-[#B8A099] leading-relaxed">
+                    用于活动成桌提醒、揭晓餐厅地址与现场联络，严格保密不公开展示。
+                  </div>
+                </div>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={11}
+                  value={contactPhone}
+                  placeholder="请输入 11 位中国大陆手机号"
+                  onChange={(e) => setContactPhone(e.target.value.replace(/\D/g, "").slice(0, 11))}
+                  className="w-full bg-white border border-[#F0E4E0] rounded-xl text-xs p-2.5 text-[#2D2420] placeholder:text-[#B8A099]/70 focus:ring-[#FF2442] focus:border-[#FF2442] outline-hidden"
+                />
               </div>
             )}
 

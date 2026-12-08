@@ -135,6 +135,7 @@ function printHelp(): void {
   digest [--mode daily|weekly] [--dry-run]       触发飞书运营简报（日报/周报，支持 --dry-run 预览）
   emails [--date YYYY-MM-DD | --days 14] [--items] 查询 Resend 邮件送达统计与审计日志
   events [--status UPCOMING] [--city 长沙]       列出后台活动
+  event-attendees --id <eventId>                 查看指定活动的报名者名单与手机号
   event-create --file <json> [--execute]         创建活动（默认 dryRun，加 --execute 才真正发布）
   event-update --id <eventId> --file <json>      更新活动字段或状态
   pool-generate [--cities 长沙,北京] [--execute] 生成下周四活动池（默认 dryRun）
@@ -208,6 +209,15 @@ async function main(): Promise<void> {
       if (limit) params.set("limit", limit);
       const qs = params.toString();
       await callApi(baseUrl, `/api/admin/events${qs ? `?${qs}` : ""}`);
+      return;
+    }
+
+    case "event-attendees": {
+      const id = getFlagValue(args, "--id");
+      if (!id) {
+        throw new Error("event-attendees 需要 --id <eventId>");
+      }
+      await callApi(baseUrl, `/api/admin/events/${encodeURIComponent(id)}`);
       return;
     }
 
