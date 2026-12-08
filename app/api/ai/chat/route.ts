@@ -158,8 +158,9 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         model,
         stream: true,
+        thinking: { type: "disabled" },
         temperature: 0.4,
-        max_tokens: 600,
+        max_tokens: 800,
         messages: [
           { role: "system", content: buildSystemPrompt(knowledge) },
           ...messages,
