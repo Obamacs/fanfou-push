@@ -36,6 +36,56 @@ async function getFeishuTenantToken(appId: string, appSecret: string): Promise<s
   return data.tenant_access_token;
 }
 
+export async function sendOpsNotification(title: string, body: string): Promise<boolean> {
+  const fullMessage = `【饭否运营简报】${title}\n\n${body}`;
+  const feishuAppId = process.env.FEISHU_APP_ID;
+  const feishuAppSecret = process.env.FEISHU_APP_SECRET;
+  const feishuReceiveId = process.env.FEISHU_RECEIVE_ID;
+
+  if (feishuAppId && feishuAppSecret && feishuReceiveId) {
+    try {
+      const token = await getFeishuTenantToken(feishuAppId, feishuAppSecret);
+      const receiveIdType = feishuReceiveId.includes("@") ? "email" : "mobile";
+      const targetId =
+        receiveIdType === "mobile" && !feishuReceiveId.startsWith("+")
+          ? `+86${feishuReceiveId}`
+          : feishuReceiveId;
+
+      const res = await fetch(
+        `https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=${receiveIdType}`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json; charset=utf-8",
+          },
+          body: JSON.stringify({
+            receive_id: targetId,
+            msg_type: "text",
+            content: JSON.stringify({ text: fullMessage }),
+          }),
+        }
+      );
+
+      if (!res.ok) {
+        console.error(`[OPS-FEISHU-FAILED] Status: ${res.status}`);
+        return false;
+      }
+      const data = await res.json();
+      if (data.code !== 0) {
+        console.error(`[OPS-FEISHU-FAILED] Code: ${data.code}, Msg: ${data.msg}`);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.error("[OPS-FEISHU-FAILED] Exception", err);
+      return false;
+    }
+  }
+
+  return false;
+}
+
 export async function sendAlert(title: string, message: string, context?: unknown) {
   const env = process.env.NODE_ENV === "production" ? "🔴 生产环境" : "🟡 测试环境";
   const ctxStr = context ? `\n\n上下文:\n${JSON.stringify(context, null, 2)}` : "";

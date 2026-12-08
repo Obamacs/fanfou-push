@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { requireAdmin } from "@/lib/api-helpers";
-import { assertCronAuthorized } from "@/lib/cron-auth";
+import { requireAdminOrOpsKey } from "@/lib/api-helpers";
+import { logAdminAction } from "@/lib/admin-audit";
 import { EMAIL_FROM } from "@/lib/email";
+import { fetchResendEmailStats } from "@/lib/resend-stats";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -61,15 +63,69 @@ function buildBroadcastHtml(
 `;
 }
 
-export async function POST(req: NextRequest) {
-  // Allow either logged-in ADMIN or Bearer CRON_SECRET
-  const cronUnauthorized = assertCronAuthorized(req);
-  if (cronUnauthorized) {
-    const adminAuth = await requireAdmin();
-    if (adminAuth.error) {
-      return adminAuth.error;
+/**
+ * GET /api/admin/broadcast-email
+ * Query Resend email delivery history & broadcast audit logs.
+ * Optional query params:
+ * - date=YYYY-MM-DD (Asia/Shanghai calendar date)
+ * - days=N (last N days, ignored when date is set)
+ * - includeItems=false (omit per-email rows for compact summary)
+ */
+export async function GET(req: NextRequest) {
+  const authResult = await requireAdminOrOpsKey(req, { allowCronSecret: true });
+  if (authResult.error) return authResult.error;
+
+  try {
+    const { searchParams } = new URL(req.url);
+    const dateParam = searchParams.get("date");
+    const daysParam = searchParams.get("days");
+    const includeItems = searchParams.get("includeItems") !== "false";
+
+    if (dateParam && !/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      return NextResponse.json(
+        { error: "date 参数格式必须为 YYYY-MM-DD" },
+        { status: 400 }
+      );
     }
+
+    const days =
+      daysParam && !Number.isNaN(Number(daysParam))
+        ? Math.min(Math.max(Number(daysParam), 1), 90)
+        : dateParam
+          ? null
+          : 14;
+
+    const [resendStats, auditHistory] = await Promise.all([
+      fetchResendEmailStats({
+        date: dateParam,
+        days,
+        maxPages: 10,
+        includeItems,
+      }),
+      db.adminAuditLog.findMany({
+        where: { action: "BROADCAST_EMAIL" },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+    ]);
+
+    return NextResponse.json({
+      query: { date: dateParam, days },
+      resend: resendStats,
+      broadcastAuditLogs: auditHistory,
+    });
+  } catch (error) {
+    console.error("[Broadcast Email GET] Error:", error);
+    return NextResponse.json(
+      { error: "查询邮件发送记录失败" },
+      { status: 500 }
+    );
   }
+}
+
+export async function POST(req: NextRequest) {
+  const authResult = await requireAdminOrOpsKey(req, { allowCronSecret: true });
+  if (authResult.error) return authResult.error;
 
   try {
     const body = await req.json();
@@ -96,6 +152,18 @@ export async function POST(req: NextRequest) {
         : "https://meal-meet.com/events";
     const dryRun = Boolean(body.dryRun);
 
+    // Optional audience targeting filters
+    const filter =
+      body.filter && typeof body.filter === "object"
+        ? (body.filter as {
+            city?: string;
+            onlyOnboarded?: boolean;
+            onlyNotOnboarded?: boolean;
+            onlyNoPhone?: boolean;
+            excludeEventId?: string;
+          })
+        : {};
+
     if (!subject || rawParagraphs.length === 0) {
       return NextResponse.json(
         { error: "请提供邮件主题 (subject) 和正文内容 (paragraphs/content)" },
@@ -103,8 +171,34 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const where: Prisma.UserWhereInput = {
+      isActive: true,
+      isBanned: false,
+      email: { not: null },
+    };
+
+    if (typeof filter.city === "string" && filter.city.trim()) {
+      where.city = { contains: filter.city.trim(), mode: "insensitive" };
+    }
+    if (filter.onlyOnboarded) {
+      where.isOnboarded = true;
+    } else if (filter.onlyNotOnboarded) {
+      where.isOnboarded = false;
+    }
+    if (filter.onlyNoPhone) {
+      where.phone = null;
+    }
+    if (typeof filter.excludeEventId === "string" && filter.excludeEventId.trim()) {
+      where.eventAttendances = {
+        none: {
+          eventId: filter.excludeEventId.trim(),
+          status: { in: ["PENDING", "CONFIRMED", "WAITLISTED"] },
+        },
+      };
+    }
+
     const users = await db.user.findMany({
-      where: { isActive: true, isBanned: false, email: { not: null } },
+      where,
       select: { email: true },
     });
 
@@ -131,6 +225,7 @@ export async function POST(req: NextRequest) {
     if (dryRun) {
       return NextResponse.json({
         dryRun: true,
+        filter,
         recipientCount: recipients.length,
         skippedCount,
         recipients,
@@ -182,6 +277,22 @@ export async function POST(req: NextRequest) {
         }
       }
     }
+
+    await logAdminAction({
+      adminId: authResult.userId,
+      action: "BROADCAST_EMAIL",
+      targetType: "EmailBroadcast",
+      payload: {
+        subject,
+        ctaUrl,
+        filter,
+        totalRecipients: recipients.length,
+        sentCount,
+        skippedCount,
+        errorCount: errors.length,
+        actor: authResult.actor,
+      },
+    });
 
     return NextResponse.json({
       success: errors.length === 0,

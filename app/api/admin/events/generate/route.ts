@@ -1,7 +1,9 @@
 import { db } from "@/lib/db";
-import { requireAdmin } from "@/lib/api-helpers";
+import { requireAdminOrOpsKey } from "@/lib/api-helpers";
+import { logAdminAction } from "@/lib/admin-audit";
 import { CITIES } from "@/lib/constants";
-import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
+import { NextRequest, NextResponse } from "next/server";
 
 const OPERATING_CITIES = CITIES.slice(0, 7); // ["长沙", "北京", "上海", "广州", "深圳", "成都", "杭州"]
 
@@ -33,24 +35,49 @@ function getNextThursdayShanghai2000(): Date {
   );
 }
 
-export async function POST() {
+export async function POST(req: NextRequest) {
   try {
-    const admin = await requireAdmin();
-    if (admin.error) return admin.error;
+    const authResult = await requireAdminOrOpsKey(req);
+    if (authResult.error) return authResult.error;
+
+    let body: { cities?: string[]; dryRun?: boolean } = {};
+    try {
+      const text = await req.text();
+      if (text.trim()) {
+        body = JSON.parse(text);
+      }
+    } catch {
+      return NextResponse.json({ error: "请求体 JSON 格式无效" }, { status: 400 });
+    }
+
+    const dryRun = Boolean(body.dryRun);
+    const targetCities =
+      Array.isArray(body.cities) && body.cities.length > 0
+        ? body.cities.filter((c): c is string => typeof c === "string" && c.trim().length > 0)
+        : [...OPERATING_CITIES];
 
     const nextThursday = getNextThursdayShanghai2000();
 
     const existingPools = await db.event.findMany({
       where: {
         type: "POOL",
-        city: { in: [...OPERATING_CITIES] },
+        city: { in: targetCities },
         date: nextThursday,
       },
       select: { city: true },
     });
 
     const existingCitySet = new Set(existingPools.map((e) => e.city));
-    const missingCities = OPERATING_CITIES.filter((c) => !existingCitySet.has(c));
+    const missingCities = targetCities.filter((c) => !existingCitySet.has(c));
+
+    if (dryRun) {
+      return NextResponse.json({
+        dryRun: true,
+        date: nextThursday,
+        existingCities: Array.from(existingCitySet),
+        citiesToCreate: missingCities,
+      });
+    }
 
     if (missingCities.length > 0) {
       await db.event.createMany({
@@ -62,17 +89,31 @@ export async function POST() {
           maxAttendees: 10000,
           priceAmount: 99,
           status: "UPCOMING",
-          creatorId: admin.userId,
+          creatorId: authResult.userId,
           description:
             "报名加入本周四的盲盒晚餐。周三晚我们将为你精准匹配 5 位陌生人，并在周四揭晓神秘餐厅！",
         })),
       });
+
+      await logAdminAction({
+        adminId: authResult.userId,
+        action: "EVENT_POOL_GENERATE",
+        targetType: "Event",
+        payload: {
+          date: nextThursday.toISOString(),
+          cities: missingCities,
+          actor: authResult.actor,
+        },
+      });
+
+      revalidatePath("/events");
     }
 
     return NextResponse.json({
       success: true,
       message: `成功生成了 ${missingCities.length} 个城市的等候池`,
       date: nextThursday,
+      citiesCreated: missingCities,
     });
   } catch (error) {
     console.error("Generate pool events error:", error);

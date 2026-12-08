@@ -1,41 +1,63 @@
-import { auth } from "@/lib/auth";
+import { requireAdminOrOpsKey } from "@/lib/api-helpers";
+import { logAdminAction } from "@/lib/admin-audit";
 import { db } from "@/lib/db";
+import { updateEventSchema, formatValidationErrors } from "@/lib/validation";
+import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
-import { createEventSchema, formatValidationErrors } from "@/lib/validation";
+import { z } from "zod";
+
+const adminUpdateEventSchema = updateEventSchema.extend({
+  date: z
+    .string()
+    .refine((d) => !Number.isNaN(new Date(d).getTime()), "活动时间格式无效")
+    .optional(),
+  status: z.enum(["UPCOMING", "ONGOING", "COMPLETED", "CANCELLED"]).optional(),
+});
 
 export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ eventId: string }> }
 ) {
   try {
-    const session = await auth();
-
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "未授权" }, { status: 401 });
-    }
-
-    // 检查是否为管理员
-    const user = await db.user.findUnique({
-      where: { id: session.user.id },
-      select: { role: true },
-    });
-
-    if (user?.role !== "ADMIN") {
-      return NextResponse.json({ error: "权限不足" }, { status: 403 });
-    }
+    const authResult = await requireAdminOrOpsKey(req);
+    if (authResult.error) return authResult.error;
 
     const { eventId } = await params;
     const body = await req.json();
 
-    const result = createEventSchema.partial().safeParse(body);
+    const result = adminUpdateEventSchema.safeParse({
+      ...body,
+      ...(body?.maxAttendees !== undefined && {
+        maxAttendees: Number(body.maxAttendees),
+      }),
+      ...(body?.priceAmount !== undefined && {
+        priceAmount: Number(body.priceAmount),
+      }),
+    });
+
     if (!result.success) {
       return NextResponse.json(
         { error: "参数无效", details: formatValidationErrors(result.error) },
         { status: 400 }
       );
     }
-    const { title, description, type, city, address, date, maxAttendees } =
-      result.data;
+
+    const {
+      title,
+      description,
+      type,
+      city,
+      address,
+      date,
+      maxAttendees,
+      priceAmount,
+      imageUrl,
+      estimatedSpend,
+      estimatedSpicy,
+      estimatedCuisine,
+      alcoholPolicy,
+      status,
+    } = result.data;
 
     const event = await db.event.update({
       where: { id: eventId },
@@ -47,8 +69,30 @@ export async function PUT(
         ...(address !== undefined && { address }),
         ...(date !== undefined && { date: new Date(date) }),
         ...(maxAttendees !== undefined && { maxAttendees }),
+        ...(priceAmount !== undefined && { priceAmount }),
+        ...(imageUrl !== undefined && { imageUrl }),
+        ...(estimatedSpend !== undefined && { estimatedSpend }),
+        ...(estimatedSpicy !== undefined && { estimatedSpicy }),
+        ...(estimatedCuisine !== undefined && { estimatedCuisine }),
+        ...(alcoholPolicy !== undefined && { alcoholPolicy }),
+        ...(status !== undefined && { status }),
       },
     });
+
+    await logAdminAction({
+      adminId: authResult.userId,
+      action: "EVENT_UPDATE",
+      targetType: "Event",
+      targetId: event.id,
+      payload: {
+        updatedFields: Object.keys(result.data),
+        status: event.status,
+        actor: authResult.actor,
+      },
+    });
+
+    revalidatePath("/events");
+    revalidatePath(`/events/${eventId}`);
 
     return NextResponse.json({ event });
   } catch (error) {
