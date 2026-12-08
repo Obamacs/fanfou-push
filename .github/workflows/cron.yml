@@ -1,0 +1,43 @@
+name: Scheduled notifications
+
+# Vercel Hobby 只允许 cron 每天跑一次，所以调度放在 GitHub Actions。
+# 两个端点都用 CRON_SECRET 做 Bearer 鉴权。
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: scheduled-notifications
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify new messages
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL || 'https://meal-meet.com' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Missing GitHub Actions secret: CRON_SECRET"
+            exit 1
+          fi
+          curl --fail-with-body -sS -X GET \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/notify-messages"
+
+      - name: Notify upcoming events
+        if: always()
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL || 'https://meal-meet.com' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Missing GitHub Actions secret: CRON_SECRET"
+            exit 1
+          fi
+          curl --fail-with-body -sS -X GET \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/notify-events"

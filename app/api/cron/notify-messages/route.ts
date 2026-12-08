@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { assertCronAuthorized } from "@/lib/cron-auth";
 import { sendNewMessageEmail } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
+
+// GitHub Actions 的定时任务可能延迟或漏跑；24 小时窗口提供重试空间，
+// 已成功处理的消息由 MessageEmailLog 的唯一约束排除。
+const LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
 async function sendInChunks<T>(items: T[], chunkSize: number, worker: (item: T) => Promise<void>) {
   for (let i = 0; i < items.length; i += chunkSize) {
@@ -18,12 +23,14 @@ export async function GET(request: Request) {
 
   try {
     const appUrl = (process.env.NEXTAUTH_URL || "https://meal-meet.com").replace(/\/$/, "");
-    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+    const lookbackTime = new Date(Date.now() - LOOKBACK_MS);
 
-    // 查询过去 10 分钟内的新消息
+    // 查询窗口内尚未发过邮件的消息。emailLogs 为空的条件把绝大部分
+    // 已处理的消息挡在数据库层，减少无用的往返。
     const newMessages = await db.directMessage.findMany({
       where: {
-        createdAt: { gte: tenMinutesAgo },
+        createdAt: { gte: lookbackTime },
+        emailLogs: { none: {} },
       },
       select: {
         id: true,
@@ -59,52 +66,49 @@ export async function GET(request: Request) {
       });
     }
 
-    // 过滤需要发送邮件的消息
-    const messagesToNotify = await Promise.all(
-      newMessages.map(async (msg) => {
-        // 检查是否已经发送过邮件
-        const existingLog = await db.messageEmailLog.findUnique({
-          where: {
-            messageId_userId: {
-              messageId: msg.id,
-              userId: msg.receiver.id,
-            },
-          },
-        });
+    // 过滤掉关闭了邮件提醒、或没有邮箱的接收者
+    const validMessages = newMessages
+      .filter(
+        (msg) =>
+          Boolean(msg.receiver.email) &&
+          msg.receiver.notificationSettings?.emailNewMessage !== false
+      )
+      .map((msg) => ({
+        messageId: msg.id,
+        email: msg.receiver.email as string,
+        receiverId: msg.receiver.id,
+        receiverName: msg.receiver.name,
+        senderName: msg.sender.name,
+        senderId: msg.sender.id,
+        messagePreview: msg.content.substring(0, 100),
+        conversationUrl: `${appUrl}/messages/${msg.sender.id}`,
+      }));
 
-        if (existingLog) {
-          return null; // 已发送，跳过
-        }
-
-        // 检查接收者是否启用了邮件通知
-        const emailEnabled = msg.receiver.notificationSettings?.emailNewMessage !== false;
-
-        if (!emailEnabled || !msg.receiver.email) {
-          return null;
-        }
-
-        return {
-          messageId: msg.id,
-          email: msg.receiver.email,
-          receiverId: msg.receiver.id,
-          receiverName: msg.receiver.name,
-          senderName: msg.sender.name,
-          senderId: msg.sender.id,
-          messagePreview: msg.content.substring(0, 100),
-          conversationUrl: `${appUrl}/messages/${msg.sender.id}`,
-        };
-      })
-    );
-
-    const validMessages = messagesToNotify.filter(
-      (msg): msg is NonNullable<typeof msg> => msg !== null
-    );
-
-    // 批量发送邮件
     const sentMessageIds: string[] = [];
+    const skippedCount = { value: 0 };
     const errors: Array<{ messageId: string; error: string }> = [];
 
     await sendInChunks(validMessages, 5, async (job) => {
+      // 先写日志占位再发信：唯一约束让并发的多个实例只有一个能占到，
+      // 其余直接跳过。反过来（先发后写）会在并发时重复打扰用户。
+      try {
+        await db.messageEmailLog.create({
+          data: {
+            messageId: job.messageId,
+            userId: job.receiverId,
+          },
+        });
+      } catch (error) {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002"
+        ) {
+          skippedCount.value++;
+          return;
+        }
+        throw error;
+      }
+
       try {
         await sendNewMessageEmail(
           job.email,
@@ -113,51 +117,28 @@ export async function GET(request: Request) {
           job.messagePreview,
           job.conversationUrl
         );
-
-        // 创建邮件日志记录（防止重复发送）
-        await db.messageEmailLog.create({
-          data: {
-            messageId: job.messageId,
-            userId: job.receiverId,
-          },
-        });
-
         sentMessageIds.push(job.messageId);
       } catch (error) {
+        // 发送失败则释放占位，交给下一轮重试
+        await db.messageEmailLog
+          .deleteMany({
+            where: { messageId: job.messageId, userId: job.receiverId },
+          })
+          .catch(() => undefined);
+
         const errorMessage = error instanceof Error ? error.message : "Unknown error";
         console.error(`Failed to send email for message ${job.messageId}:`, error);
         errors.push({ messageId: job.messageId, error: errorMessage });
       }
     });
 
-    // 创建应用内通知（仅对成功发送邮件的消息）
-    const notificationJobs = validMessages
-      .filter((msg) => sentMessageIds.includes(msg.messageId))
-      .map((msg) => ({
-        userId: msg.receiverId,
-        type: "NEW_MESSAGE" as const,
-        title: `${msg.senderName} 发来新消息`,
-        content: msg.messagePreview,
-        link: `/messages/${msg.senderId}`,
-        dataJson: {
-          senderId: msg.senderId,
-          messageId: msg.messageId,
-        },
-      }));
-
-    if (notificationJobs.length > 0) {
-      await db.notification.createMany({
-        data: notificationJobs,
-      });
-    }
-
     return NextResponse.json({
       success: errors.length === 0,
       emailsSent: sentMessageIds.length,
-      notificationsCreated: notificationJobs.length,
       totalMessagesProcessed: validMessages.length,
+      skippedAsDuplicate: skippedCount.value,
       errors: errors.length > 0 ? errors : undefined,
-    });
+    }, { status: errors.length > 0 ? 502 : 200 });
   } catch (error) {
     console.error("Error in notify-messages cron:", error);
     return NextResponse.json(

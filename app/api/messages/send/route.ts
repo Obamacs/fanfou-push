@@ -119,17 +119,22 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // 创建应用内通知
-    await db.notification.create({
-      data: {
-        userId: receiverId,
-        type: "NEW_MESSAGE",
-        title: `${message.sender.name} 发来了新消息`,
-        content: message.content.substring(0, 100),
-        link: `/messages/${senderId}`,
-        dataJson: { senderId, messageId: message.id },
-      },
-    });
+    // 创建应用内通知。消息此时已入库，通知只是副作用，
+    // 失败不能让调用方以为发送失败后重发造成重复消息。
+    try {
+      await db.notification.create({
+        data: {
+          userId: receiverId,
+          type: "NEW_MESSAGE",
+          title: `${message.sender.name} 发来了新消息`,
+          content: message.content.substring(0, 100),
+          link: `/messages/${senderId}`,
+          dataJson: { senderId, messageId: message.id },
+        },
+      });
+    } catch (error) {
+      console.error("Failed to create notification for message", message.id, error);
+    }
 
     return NextResponse.json({ message }, { status: 201 });
   } catch (error) {
