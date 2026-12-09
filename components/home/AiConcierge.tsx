@@ -51,109 +51,127 @@ export function AiConcierge({ mode }: AiConciergeProps) {
     }
   }, [messages, isStreaming, open]);
 
-  const sendQuestion = useCallback(async (rawText: string) => {
-    const text = rawText.trim();
-    if (!text || isStreaming) return;
-
-    setError(null);
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: "user",
-      content: text,
+  // Prevent background page scroll when mobile bottom sheet is open
+  useEffect(() => {
+    if (mode !== "floating" || !open) return;
+    const isMobile = window.matchMedia("(max-width: 767px)").matches;
+    if (!isMobile) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
     };
-    const assistantId = `a-${Date.now() + 1}`;
-    const nextHistory = [...messages.filter((m) => m.id !== "welcome"), userMsg];
+  }, [mode, open]);
 
-    setMessages((prev) => [
-      ...prev,
-      userMsg,
-      { id: assistantId, role: "assistant", content: "" },
-    ]);
-    setInput("");
-    setIsStreaming(true);
+  const sendQuestion = useCallback(
+    async (rawText: string) => {
+      const text = rawText.trim();
+      if (!text || isStreaming) return;
 
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
+      setError(null);
+      const userMsg: ChatMessage = {
+        id: `u-${Date.now()}`,
+        role: "user",
+        content: text,
+      };
+      const assistantId = `a-${Date.now() + 1}`;
+      const nextHistory = [
+        ...messages.filter((m) => m.id !== "welcome"),
+        userMsg,
+      ];
 
-    try {
-      const res = await fetch("/api/ai/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: nextHistory.slice(-8).map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
-        }),
-        signal: controller.signal,
-      });
+      setMessages((prev) => [
+        ...prev,
+        userMsg,
+        { id: assistantId, role: "assistant", content: "" },
+      ]);
+      setInput("");
+      setIsStreaming(true);
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || "暂时无法连接顾问，请稍后再试");
-      }
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
 
-      if (!res.body) {
-        throw new Error("未收到流式响应");
-      }
+      try {
+        const res = await fetch("/api/ai/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: nextHistory.slice(-8).map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
+          }),
+          signal: controller.signal,
+        });
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || "暂时无法连接顾问，请稍后再试");
+        }
 
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
+        if (!res.body) {
+          throw new Error("未收到流式响应");
+        }
 
-        buffer += decoder.decode(value, { stream: true });
-        const chunks = buffer.split("\n\n");
-        buffer = chunks.pop() ?? "";
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
 
-        for (const chunk of chunks) {
-          const line = chunk
-            .split("\n")
-            .find((l) => l.trim().startsWith("data:"));
-          if (!line) continue;
-          const payloadStr = line.trim().slice(5).trim();
-          if (!payloadStr) continue;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
 
-          try {
-            const evt = JSON.parse(payloadStr) as {
-              type?: string;
-              content?: string;
-              model?: string;
-              mode?: string;
-            };
-            if (evt.type === "meta" && evt.model) {
-              setModelBadge(
-                evt.mode === "deepseek"
-                  ? "DeepSeek V4.1 Flash · 实时站内数据"
-                  : "饭否站内知识库 · 实时同步"
-              );
-            } else if (evt.type === "delta" && evt.content) {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId
-                    ? { ...m, content: m.content + evt.content }
-                    : m
-                )
-              );
+          buffer += decoder.decode(value, { stream: true });
+          const chunks = buffer.split("\n\n");
+          buffer = chunks.pop() ?? "";
+
+          for (const chunk of chunks) {
+            const line = chunk
+              .split("\n")
+              .find((l) => l.trim().startsWith("data:"));
+            if (!line) continue;
+            const payloadStr = line.trim().slice(5).trim();
+            if (!payloadStr) continue;
+
+            try {
+              const evt = JSON.parse(payloadStr) as {
+                type?: string;
+                content?: string;
+                model?: string;
+                mode?: string;
+              };
+              if (evt.type === "meta" && evt.model) {
+                setModelBadge(
+                  evt.mode === "deepseek"
+                    ? "DeepSeek V4.1 Flash · 实时站内数据"
+                    : "饭否站内知识库 · 实时同步"
+                );
+              } else if (evt.type === "delta" && evt.content) {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantId
+                      ? { ...m, content: m.content + evt.content }
+                      : m
+                  )
+                );
+              }
+            } catch {
+              // Ignore malformed SSE chunk
             }
-          } catch {
-            // Ignore malformed SSE chunk
           }
         }
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
+        const msg = err instanceof Error ? err.message : "请求失败，请稍后重试";
+        setError(msg);
+        setMessages((prev) => prev.filter((m) => m.id !== assistantId));
+      } finally {
+        setIsStreaming(false);
       }
-    } catch (err) {
-      if ((err as Error)?.name === "AbortError") return;
-      const msg = err instanceof Error ? err.message : "请求失败，请稍后重试";
-      setError(msg);
-      setMessages((prev) => prev.filter((m) => m.id !== assistantId));
-    } finally {
-      setIsStreaming(false);
-    }
-  }, [isStreaming, messages]);
+    },
+    [isStreaming, messages]
+  );
 
   useEffect(() => {
     if (mode !== "floating") return;
@@ -181,49 +199,58 @@ export function AiConcierge({ mode }: AiConciergeProps) {
     void sendQuestion(input);
   };
 
-  const panelBody = (
+  const renderPanel = (isSheet: boolean) => (
     <div
       className={
         mode === "inline"
-          ? "flex h-[540px] flex-col overflow-hidden rounded-2xl border border-[#e7d8d0] bg-white shadow-[0_24px_64px_rgba(38,24,20,0.09)]"
-          : "flex h-[520px] w-[min(92vw,390px)] flex-col overflow-hidden rounded-2xl border border-[#e7d8d0] bg-white shadow-[0_28px_80px_rgba(24,17,15,0.28)]"
+          ? "flex h-[500px] flex-col overflow-hidden rounded-[24px] border border-[#e7d8d0] bg-white shadow-[0_24px_64px_rgba(38,24,20,0.09)] md:h-[540px]"
+          : isSheet
+            ? "flex h-[82dvh] w-full flex-col overflow-hidden rounded-t-[28px] border-t border-[#e7d8d0] bg-white shadow-[0_-24px_70px_rgba(24,17,15,0.34)]"
+            : "flex h-[520px] w-[390px] flex-col overflow-hidden rounded-2xl border border-[#e7d8d0] bg-white shadow-[0_28px_80px_rgba(24,17,15,0.28)]"
       }
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[#f0e4dd] bg-[#18110f] px-5 py-4 text-white">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#ff2442] to-[#ff7a59] shadow-sm">
-            <Sparkles className="h-4 w-4 text-white" />
+      <div className="border-b border-[#f0e4dd] bg-[#18110f] px-5 pb-4 pt-3 text-white">
+        {isSheet && (
+          <div className="mb-3 flex justify-center">
+            <span className="h-1 w-10 rounded-full bg-white/25" />
           </div>
-          <div>
-            <p className="text-sm font-semibold tracking-wide text-white">
-              饭否 AI 餐桌顾问
-            </p>
-            <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#cbb8b0]">
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              {modelBadge}
-            </p>
+        )}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#ff2442] to-[#ff7a59] shadow-sm">
+              <Sparkles className="h-4 w-4 text-white" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold tracking-wide text-white">
+                饭否 AI 餐桌顾问
+              </p>
+              <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#cbb8b0]">
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                {modelBadge}
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={handleReset}
-            title="重置对话"
-            className="rounded-full p-2 text-[#cbb8b0] transition hover:bg-white/10 hover:text-white"
-          >
-            <RotateCcw className="h-4 w-4" />
-          </button>
-          {mode === "floating" && (
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setOpen(false)}
-              title="收起顾问"
-              className="rounded-full p-2 text-[#cbb8b0] transition hover:bg-white/10 hover:text-white"
+              onClick={handleReset}
+              title="重置对话"
+              className="rounded-full p-2 text-[#cbb8b0] transition hover:bg-white/10 hover:text-white active:scale-95"
             >
-              <X className="h-4 w-4" />
+              <RotateCcw className="h-4 w-4" />
             </button>
-          )}
+            {mode === "floating" && (
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                title="收起顾问"
+                className="rounded-full p-2 text-[#cbb8b0] transition hover:bg-white/10 hover:text-white active:scale-95"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -267,7 +294,7 @@ export function AiConcierge({ mode }: AiConciergeProps) {
                   type="button"
                   disabled={isStreaming}
                   onClick={() => void sendQuestion(q)}
-                  className="rounded-full border border-[#e7d8d0] bg-white px-3 py-1.5 text-left text-xs text-[#4b3a35] transition hover:border-[#ff2442]/50 hover:bg-[#fff5f3] hover:text-[#ff2442] disabled:opacity-50"
+                  className="rounded-full border border-[#e7d8d0] bg-white px-3.5 py-2 text-left text-xs text-[#4b3a35] transition hover:border-[#ff2442]/50 hover:bg-[#fff5f3] hover:text-[#ff2442] active:scale-95 disabled:opacity-50"
                 >
                   {q}
                 </button>
@@ -286,7 +313,7 @@ export function AiConcierge({ mode }: AiConciergeProps) {
       {/* Input */}
       <form
         onSubmit={handleSubmit}
-        className="border-t border-[#efe2db] bg-white p-3"
+        className={`border-t border-[#efe2db] bg-white p-3 ${isSheet ? "safe-area-bottom" : ""}`}
       >
         <div className="flex items-center gap-2 rounded-full border border-[#e7d8d0] bg-[#fbf7f4] py-1.5 pl-4 pr-1.5 focus-within:border-[#ff2442]/60 focus-within:bg-white">
           <input
@@ -296,13 +323,13 @@ export function AiConcierge({ mode }: AiConciergeProps) {
             placeholder="问问活动排期、手机号报名、押金规则…"
             maxLength={500}
             disabled={isStreaming}
-            className="flex-1 bg-transparent text-sm text-[#271f1d] placeholder:text-[#a8928b] focus:outline-none"
+            className="flex-1 bg-transparent text-base text-[#271f1d] placeholder:text-[#a8928b] focus:outline-none md:text-sm"
           />
           <button
             type="submit"
             disabled={isStreaming || !input.trim()}
             aria-label="发送提问"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#ff2442] text-white transition hover:bg-[#e11c38] disabled:bg-[#d9cbc5] disabled:text-white/80"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#ff2442] text-white transition hover:bg-[#e11c38] active:scale-95 disabled:bg-[#d9cbc5] disabled:text-white/80 md:h-8 md:w-8"
           >
             <ArrowUp className="h-4 w-4" />
           </button>
@@ -311,6 +338,7 @@ export function AiConcierge({ mode }: AiConciergeProps) {
           <span>回答基于饭否实时站点与活动数据</span>
           <Link
             href="/register"
+            onClick={() => mode === "floating" && setOpen(false)}
             className="font-medium text-[#ff2442] hover:underline"
           >
             手机号快捷加入 →
@@ -321,26 +349,44 @@ export function AiConcierge({ mode }: AiConciergeProps) {
   );
 
   if (mode === "inline") {
-    return panelBody;
+    return renderPanel(false);
   }
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
-      {open && <div className="animate-scale-up">{panelBody}</div>}
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="group inline-flex items-center gap-2.5 rounded-full border border-[#3a2a25] bg-[#18110f] px-4 py-3 text-sm font-medium text-white shadow-[0_14px_40px_rgba(24,17,15,0.32)] transition hover:-translate-y-0.5 hover:bg-[#271b18]"
-      >
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-[#ff2442] to-[#ff7a59]">
-          {open ? (
-            <X className="h-3.5 w-3.5 text-white" />
-          ) : (
-            <MessageCircle className="h-3.5 w-3.5 text-white" />
-          )}
-        </span>
-        <span>{open ? "收起顾问" : "问问饭否 AI"}</span>
-      </button>
-    </div>
+    <>
+      {/* Mobile / iPhone Native Bottom Sheet Overlay */}
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-black/45 backdrop-blur-[2px] md:hidden"
+          onClick={() => setOpen(false)}
+        >
+          <div
+            className="w-full animate-slide-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {renderPanel(true)}
+          </div>
+        </div>
+      )}
+
+      {/* Desktop Floating Concierge Pill & Drawer */}
+      <div className="fixed bottom-5 right-5 z-50 hidden flex-col items-end gap-3 md:flex">
+        {open && <div className="animate-scale-up">{renderPanel(false)}</div>}
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="group inline-flex items-center gap-2.5 rounded-full border border-[#3a2a25] bg-[#18110f] px-4 py-3 text-sm font-medium text-white shadow-[0_14px_40px_rgba(24,17,15,0.32)] transition hover:-translate-y-0.5 hover:bg-[#271b18]"
+        >
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-[#ff2442] to-[#ff7a59]">
+            {open ? (
+              <X className="h-3.5 w-3.5 text-white" />
+            ) : (
+              <MessageCircle className="h-3.5 w-3.5 text-white" />
+            )}
+          </span>
+          <span>{open ? "收起顾问" : "问问饭否 AI"}</span>
+        </button>
+      </div>
+    </>
   );
 }
