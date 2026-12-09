@@ -6,9 +6,15 @@ import {
   ArrowUp,
   MessageCircle,
   RotateCcw,
-  Sparkles,
   X,
 } from "lucide-react";
+import {
+  AI_BOT_FULL_TITLE,
+  AI_BOT_NAME,
+  AI_BOT_SHORT_TAB,
+  AI_BOT_WELCOME,
+  AI_STARTER_QUESTIONS,
+} from "@/lib/ai-persona";
 
 interface ChatMessage {
   id: string;
@@ -16,18 +22,10 @@ interface ChatMessage {
   content: string;
 }
 
-const STARTER_QUESTIONS = [
-  "最近有哪些可以报名的活动？",
-  "怎么用手机号注册并参加？",
-  "费用、餐费AA和押金怎么算？",
-  "一个人去参加会尴尬吗？",
-];
-
 const WELCOME_MESSAGE: ChatMessage = {
   id: "welcome",
   role: "assistant",
-  content:
-    "你好，我是饭否 AI 餐桌顾问。我可以结合网站实时数据，为你解答近期活动排期、覆盖城市、手机号快捷注册、押金退款与防尴尬机制。想先了解哪一项？",
+  content: AI_BOT_WELCOME,
 };
 
 interface AiConciergeProps {
@@ -218,12 +216,12 @@ export function AiConcierge({ mode }: AiConciergeProps) {
         )}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#ff2442] to-[#ff7a59] shadow-sm">
-              <Sparkles className="h-4 w-4 text-white" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#ff2442] to-[#ff7a59] font-editorial text-sm font-semibold text-white shadow-sm">
+              晚
             </div>
             <div>
               <p className="text-sm font-semibold tracking-wide text-white">
-                饭否 AI 餐桌顾问
+                {AI_BOT_FULL_TITLE}
               </p>
               <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#cbb8b0]">
                 <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -288,7 +286,7 @@ export function AiConcierge({ mode }: AiConciergeProps) {
               猜你想问
             </p>
             <div className="flex flex-wrap gap-2">
-              {STARTER_QUESTIONS.map((q) => (
+              {AI_STARTER_QUESTIONS.map((q) => (
                 <button
                   key={q}
                   type="button"
@@ -320,7 +318,7 @@ export function AiConcierge({ mode }: AiConciergeProps) {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="问问活动排期、手机号报名、押金规则…"
+            placeholder={`问问${AI_BOT_NAME}：怎么报名、押金退不退、餐费 AA、女生安全…`}
             maxLength={500}
             disabled={isStreaming}
             className="flex-1 bg-transparent text-base text-[#271f1d] placeholder:text-[#a8928b] focus:outline-none md:text-sm"
@@ -384,7 +382,7 @@ export function AiConcierge({ mode }: AiConciergeProps) {
               <MessageCircle className="h-3.5 w-3.5 text-white" />
             )}
           </span>
-          <span>{open ? "收起顾问" : "问问饭否 AI"}</span>
+          <span>{open ? `收起${AI_BOT_NAME}` : `${AI_BOT_SHORT_TAB} · AI 主理`}</span>
         </button>
       </div>
     </>

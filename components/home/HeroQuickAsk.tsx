@@ -1,12 +1,7 @@
 "use client";
 
 import { Sparkles } from "lucide-react";
-
-const HERO_PROMPTS = [
-  "最近有哪些活动？",
-  "怎么用手机号报名？",
-  "押金和AA怎么算？",
-];
+import { AI_BOT_NAME, HERO_QUICK_PROMPTS } from "@/lib/ai-persona";
 
 export function HeroQuickAsk() {
   const triggerAsk = (question: string) => {
@@ -20,9 +15,9 @@ export function HeroQuickAsk() {
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8d746d]">
           <Sparkles className="h-3.5 w-3.5 text-[#ff2442]" />
-          AI 餐桌顾问即时答疑：
+          问问主理 AI「{AI_BOT_NAME}」：
         </span>
-        {HERO_PROMPTS.map((prompt) => (
+        {HERO_QUICK_PROMPTS.map((prompt) => (
           <button
             key={prompt}
             type="button"

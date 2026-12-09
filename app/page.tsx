@@ -21,6 +21,7 @@ import { AiConcierge } from "@/components/home/AiConcierge";
 import { HeroQuickAsk } from "@/components/home/HeroQuickAsk";
 import { MobileHomeTabBar } from "@/components/home/MobileHomeTabBar";
 import { IosInstallBanner } from "@/components/home/IosInstallBanner";
+import { AI_BOT_NAME, AI_BOT_SHORT_TAB } from "@/lib/ai-persona";
 
 export const dynamic = "force-dynamic";
 
@@ -138,7 +139,7 @@ export default async function HomePage() {
               聚会场景
             </a>
             <a href="#concierge" className="transition hover:text-[#ff2442]">
-              AI 餐桌顾问
+              {AI_BOT_SHORT_TAB} AI
             </a>
             <Link href="/about" className="transition hover:text-[#1f1715]">
               关于饭否
@@ -645,13 +646,13 @@ export default async function HomePage() {
           <div className="grid items-start gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-16">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#ff2442]">
-                Cities &amp; AI Concierge
+                Cities &amp; Table Host AI · {AI_BOT_NAME}
               </p>
               <h2 className="font-editorial mt-2.5 text-2xl font-semibold tracking-tight text-[#1f1715] sm:text-4xl">
-                有任何关于饭否的疑问，直接问 AI 餐桌顾问。
+                有任何关于饭否的疑问，直接问餐桌主理 AI「{AI_BOT_NAME}」。
               </h2>
               <p className="mt-3 text-sm leading-7 text-[#755f58]">
-                问答机器人接入 DeepSeek V4.1 Flash，实时同步饭否站内活动排期、城市分布与报名规则，随时为你解答。
+                {AI_BOT_NAME}接入 DeepSeek V4.1 Flash，实时同步站内餐桌排期、报名步骤、费用押金与 AA 规则、女生独自赴约安全保障，随时温柔为你解答。
               </p>
 
               {/* Cities */}

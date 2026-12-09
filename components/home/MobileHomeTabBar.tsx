@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Compass, Sparkles, User, Utensils } from "lucide-react";
+import { AI_BOT_SHORT_TAB } from "@/lib/ai-persona";
 
 interface MobileHomeTabBarProps {
   isLoggedIn: boolean;
@@ -113,7 +114,7 @@ export function MobileHomeTabBar({
                 : "text-[10px] font-medium text-[#6f5a53]"
             }
           >
-            AI 顾问
+            {AI_BOT_SHORT_TAB}
           </span>
         </button>
 

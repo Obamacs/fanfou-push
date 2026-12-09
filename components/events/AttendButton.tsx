@@ -713,10 +713,10 @@ export function AttendButton({
               <div>
                 <div className="text-sm font-bold text-[#2D2420] flex items-center gap-1.5">
                   <Wallet className="w-4 h-4 text-[#FF2442]" />
-                  第二笔：预付餐费出席押金
+                  第二笔：出席押金（可全额退还）
                 </div>
                 <div className="text-xs text-[#B8A099] mt-1">
-                  出席押金，现场正常赴约后全额原路退还
+                  防放鸽子履约保证金，按时赴约后全额原路退还（不含餐费）
                 </div>
               </div>
               <div className="text-right">
@@ -736,6 +736,9 @@ export function AttendButton({
                 ) : (
                   <span>合并计费：{basePlatformFee}元平台服务费 + {priceAmount}元出席保证金（保证金可退）</span>
                 )}
+              </div>
+              <div className="text-[10px] text-[#8f7772] mt-1 leading-normal">
+                提示：报名费与押金均不含吃饭餐费，餐费到店用餐后大家现场 AA 分摊
               </div>
             </div>
           </div>
