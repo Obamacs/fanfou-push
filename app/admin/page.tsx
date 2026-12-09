@@ -244,6 +244,25 @@ export default async function AdminDashboard() {
   );
 }
 
+function maskContact(phone: string | null, email: string | null): string {
+  if (phone) {
+    const clean = phone.trim();
+    if (clean.length >= 7) {
+      return `${clean.slice(0, 3)}****${clean.slice(-4)}`;
+    }
+    return clean;
+  }
+  if (email) {
+    const [local, domain] = email.split("@");
+    if (local && domain) {
+      const visible = local.length <= 2 ? local[0] || "*" : local.slice(0, 2);
+      return `${visible}***@${domain}`;
+    }
+    return email;
+  }
+  return "-";
+}
+
 function RecentUsers({
   users,
 }: {
@@ -269,7 +288,7 @@ function RecentUsers({
         >
           <div>
             <p className="text-white font-medium">{user.name || "未命名用户"}</p>
-            <p className="text-[#B8A099] text-sm">{user.phone || user.email || "-"}</p>
+            <p className="text-[#B8A099] text-sm">{maskContact(user.phone, user.email)}</p>
           </div>
           <div className="flex gap-2">
             {user.isBanned && (

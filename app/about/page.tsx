@@ -2,6 +2,7 @@ import { Card } from "@/components/ui/card";
 import Link from "next/link";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
+import { CITIES } from "@/lib/constants";
 import { Coffee, Dumbbell, Heart, Sparkles, Utensils, Users, ChevronRight } from "lucide-react";
 
 export default function AboutPage() {
@@ -24,10 +25,10 @@ export default function AboutPage() {
   ];
 
   const stats = [
-    { number: "9", label: "覆盖城市" },
-    { number: "20+", label: "兴趣类型" },
-    { number: "每周", label: "活动频次" },
-    { number: "3步", label: "参与流程" },
+    { number: `${CITIES.length} 城`, label: "规划覆盖城市（长沙优先开放）" },
+    { number: "20+", label: "同频兴趣标签" },
+    { number: "6 人", label: "黄金小桌比例" },
+    { number: "3步", label: "极简参与流程" },
   ];
 
   const activities = [
@@ -108,9 +109,9 @@ export default function AboutPage() {
         <section className="border-y border-[#f0e4e0] bg-white/72">
           <div className="mx-auto grid max-w-7xl gap-4 px-4 py-12 sm:grid-cols-3 sm:px-6 lg:px-8">
             {[
-              { step: "01", title: "选择活动", desc: "浏览同城餐桌、饮品、运动等聚会。" },
-              { step: "02", title: "报名参加", desc: "选定时间，免费或使用券码报名。" },
-              { step: "03", title: "出现就好", desc: "准时赴约，剩下交给饭否安排。" },
+              { step: "01", title: "挑选活动", desc: "登录前即可浏览同城开放餐桌、预算与口味偏好。" },
+              { step: "02", title: "透明报名", desc: "组织服务费（新人券可免）+ 可退出席押金，餐费到店现场 AA。" },
+              { step: "03", title: "出现就好", desc: "开餐前 24 小时解锁神秘餐厅，到店报暗号「饭否」轻松入座。" },
             ].map((item) => (
               <Card key={item.step} className="rounded-lg border-[#f0e4e0] bg-white p-6 shadow-sm">
                 <p className="text-sm font-semibold text-[#ff2442]">{item.step}</p>
@@ -182,9 +183,15 @@ export default function AboutPage() {
         </section>
       </main>
 
-      <footer className="border-t border-[#f0e4e0]">
-        <div className="mx-auto max-w-7xl px-4 py-8 text-center text-sm text-[#9d8580] sm:px-6 lg:px-8">
-          饭否 · 将陌生人变成朋友
+      <footer className="border-t border-[#f0e4e0] bg-[#fbf7f4]">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 py-8 text-xs text-[#8d746d] sm:flex-row sm:px-6 lg:px-8">
+          <span>饭否 · 将陌生人变成朋友 · 联系邮箱 admin@meal-meet.com</span>
+          <div className="flex flex-wrap items-center gap-5">
+            <Link href="/events" className="hover:text-[#271f1d]">活动大厅</Link>
+            <Link href="/pricing" className="hover:text-[#271f1d]">收费说明</Link>
+            <Link href="/terms" className="hover:text-[#271f1d]">用户协议与隐私</Link>
+            <Link href="/" className="hover:text-[#271f1d]">返回首页</Link>
+          </div>
         </div>
       </footer>
     </div>

@@ -39,8 +39,10 @@ export async function POST(req: NextRequest) {
       refundRealName,
     } = await req.json();
 
-    if (!ageGroup || !gender || !relationshipGoal || !city || !interestIds || interestIds.length === 0) {
-      return NextResponse.json({ error: "请填写所有必填项" }, { status: 400 });
+    const resolvedGoal = relationshipGoal || "FRIENDSHIP";
+
+    if (!ageGroup || !gender || !city || !interestIds || interestIds.length === 0) {
+      return NextResponse.json({ error: "请填写城市、年龄段、性别并至少选择 1 个兴趣标签" }, { status: 400 });
     }
 
     if (
@@ -73,7 +75,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "性别选择无效" }, { status: 400 });
     }
     const validGoals = RELATIONSHIP_GOAL_OPTIONS.map((o) => o.value);
-    if (!validGoals.includes(relationshipGoal)) {
+    if (!validGoals.includes(resolvedGoal)) {
       return NextResponse.json({ error: "交友目标无效" }, { status: 400 });
     }
     if (smokingHabit && !HABIT_OPTIONS.includes(smokingHabit)) {
@@ -112,16 +114,20 @@ export async function POST(req: NextRequest) {
         data: {
           ageGroup,
           gender,
-          relationshipGoal,
-          smokingHabit,
-          drinkingHabit,
-          wantsChildren,
-          avatarUrl: avatar || null,
+          relationshipGoal: resolvedGoal,
+          ...(smokingHabit ? { smokingHabit } : {}),
+          ...(drinkingHabit ? { drinkingHabit } : {}),
+          ...(wantsChildren ? { wantsChildren } : {}),
+          ...(avatar !== undefined ? { avatarUrl: avatar || null } : {}),
           city: city.trim(),
           isOnboarded: true,
-          refundMethod: refundMethod || null,
-          refundAccount: refundAccount ? String(refundAccount).trim() : null,
-          refundRealName: refundRealName ? String(refundRealName).trim() : null,
+          ...(refundMethod !== undefined ? { refundMethod: refundMethod || null } : {}),
+          ...(refundAccount !== undefined
+            ? { refundAccount: refundAccount ? String(refundAccount).trim() : null }
+            : {}),
+          ...(refundRealName !== undefined
+            ? { refundRealName: refundRealName ? String(refundRealName).trim() : null }
+            : {}),
         },
       });
 

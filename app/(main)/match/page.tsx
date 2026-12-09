@@ -17,12 +17,16 @@ export default async function MatchPage() {
     redirect("/onboarding");
   }
 
-  // Query current user's active match
+  // Query current user's active (non-expired) match
+  const now = new Date();
   const matchMember = await db.matchMember.findFirst({
     where: {
       userId: user.id,
       match: {
-        status: { in: ["PENDING", "CONFIRMED"] },
+        OR: [
+          { status: "CONFIRMED" },
+          { status: "PENDING", expiresAt: { gt: now } },
+        ],
       },
     },
     include: {
@@ -103,9 +107,13 @@ export default async function MatchPage() {
   const confirmedCount = match.members.filter((m) => m.confirmed).length;
   const totalMembers = match.members.length;
 
-  const timeLeft = new Date(match.expiresAt).getTime() - new Date().getTime();
-  const hoursLeft = Math.floor(timeLeft / (1000 * 60 * 60));
-  const minutesLeft = Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60));
+  const timeLeft = new Date(match.expiresAt).getTime() - now.getTime();
+  const isExpired = timeLeft <= 0;
+  const hoursLeft = Math.max(0, Math.floor(timeLeft / (1000 * 60 * 60)));
+  const minutesLeft = Math.max(
+    0,
+    Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60))
+  );
 
   if (match.status === "CONFIRMED") {
     // Show confirmed match with create event button
@@ -156,9 +164,11 @@ export default async function MatchPage() {
     <div className="py-8 px-4">
       <div className="max-w-4xl mx-auto">
         <div className="mb-6">
-          <h1 className="text-3xl font-bold mb-2">你的匹配已就绪！</h1>
+          <h1 className="text-3xl font-bold mb-2">
+            {isExpired ? "本次匹配已结束" : "你的匹配已就绪！"}
+          </h1>
           <p className="text-[#B8A099]">
-            {hoursLeft}小时 {minutesLeft}分钟后过期
+            {isExpired ? "本次匹配确认时间已过，可重新发起匹配或直接前往活动大厅。" : `${hoursLeft}小时 ${minutesLeft}分钟后过期`}
           </p>
         </div>
 
@@ -200,7 +210,7 @@ export default async function MatchPage() {
           ))}
         </div>
 
-        {!currentUserMember?.confirmed && (
+        {!isExpired && !currentUserMember?.confirmed && (
           <form
             action={async () => {
               "use server";

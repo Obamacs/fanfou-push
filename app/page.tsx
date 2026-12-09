@@ -86,13 +86,13 @@ const TRUST_ITEMS = [
   },
   {
     icon: ShieldCheck,
-    title: "押金防鸽 · 赴约原退",
-    desc: "小额出席押金保障每一桌成行，按时到场后按规退回。",
+    title: "押金防鸽 · 赴约全退",
+    desc: "报名费与押金均不含餐费（餐费现场 AA）；按时赴约后 24–48 小时内退还押金。",
   },
   {
     icon: CheckCircle2,
-    title: "真实评价与社群守护",
-    desc: "餐后双向匿名评分、拉黑与举报机制，维护松弛氛围。",
+    title: "女生友好 · 边界守护",
+    desc: "公开精选餐厅、饮酒自由绝不劝酒，支持餐后双向匿名互评与一键拉黑举报。",
   },
 ];
 
@@ -228,11 +228,7 @@ export default async function HomePage() {
 
               {featuredEvent && (
                 <Link
-                  href={
-                    isLoggedIn
-                      ? `/events/${featuredEvent.id}`
-                      : `/login?next=/events/${featuredEvent.id}`
-                  }
+                  href={`/events/${featuredEvent.id}`}
                   className="mt-4 flex items-center justify-between rounded-2xl border border-white/18 bg-white/12 px-3.5 py-2.5 text-xs text-white backdrop-blur-xl active:scale-[0.98] transition-transform"
                 >
                   <div className="min-w-0 pr-2">
@@ -438,10 +434,10 @@ export default async function HomePage() {
                 </h2>
               </div>
               <Link
-                href={isLoggedIn ? "/events" : "/register"}
+                href="/events"
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-[#ff2442] transition hover:text-[#d91636]"
               >
-                {upcomingEvents.length > 0 ? "前往活动大厅" : "注册接收开桌通知"}
+                {upcomingEvents.length > 0 ? "前往活动大厅" : "查看活动大厅与往期餐桌"}
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
@@ -476,7 +472,7 @@ export default async function HomePage() {
                           {ev.dateLabel}
                         </span>
                         <span className="font-semibold">
-                          {ev.priceAmount > 0 ? `¥${ev.priceAmount}` : "免费"}
+                          {ev.priceAmount > 0 ? `押金 ¥${ev.priceAmount} · 餐费AA` : "免押金 · 餐费AA"}
                         </span>
                       </div>
                     </div>
@@ -513,10 +509,10 @@ export default async function HomePage() {
                           已确认 {ev.confirmedCount}/{ev.maxAttendees}（余 {ev.seatsRemaining} 席）
                         </span>
                         <Link
-                          href={isLoggedIn ? `/events/${ev.id}` : `/login?next=/events/${ev.id}`}
+                          href={`/events/${ev.id}`}
                           className="rounded-full bg-[#18110f] px-3.5 py-1.5 font-semibold text-white transition active:scale-95 hover:bg-[#ff2442]"
                         >
-                          锁定席位 →
+                          查看详情 →
                         </Link>
                       </div>
                     </div>
@@ -766,18 +762,29 @@ export default async function HomePage() {
       {/* Refined Minimal Footer */}
       <footer className="border-t border-[#ece0d9] bg-[#fbf7f4]">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 py-8 text-xs text-[#8d746d] sm:flex-row sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2">
-            <span className="font-editorial text-base font-semibold text-[#1f1715]">
-              饭否
-            </span>
-            <span>· 将陌生人变成朋友 · meal-meet.com</span>
+          <div className="flex flex-col items-center gap-1 sm:items-start">
+            <div className="flex items-center gap-2">
+              <span className="font-editorial text-base font-semibold text-[#1f1715]">
+                饭否
+              </span>
+              <span>· 将陌生人变成朋友 · meal-meet.com</span>
+            </div>
+            <p className="text-[11px] text-[#a38b83]">
+              客服与合作联系：admin@meal-meet.com
+            </p>
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
             <Link href="/events" className="transition hover:text-[#1f1715]">
               活动大厅
             </Link>
+            <Link href="/pricing" className="transition hover:text-[#1f1715]">
+              收费说明
+            </Link>
             <Link href="/about" className="transition hover:text-[#1f1715]">
               关于我们
+            </Link>
+            <Link href="/terms" className="transition hover:text-[#1f1715]">
+              用户协议与隐私
             </Link>
             <Link href="/login" className="transition hover:text-[#1f1715]">
               登录

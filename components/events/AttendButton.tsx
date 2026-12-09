@@ -716,7 +716,7 @@ export function AttendButton({
                   第二笔：出席押金（可全额退还）
                 </div>
                 <div className="text-xs text-[#B8A099] mt-1">
-                  防放鸽子履约保证金，按时赴约后全额原路退还（不含餐费）
+                  防放鸽子履约保证金，按时赴约后 24–48 小时内转账全额退还（不含餐费）
                 </div>
               </div>
               <div className="text-right">

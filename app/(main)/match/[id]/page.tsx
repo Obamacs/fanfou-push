@@ -57,9 +57,14 @@ export default async function MatchDetailPage({
   const confirmedCount = match.members.filter((m) => m.confirmed).length;
   const totalMembers = match.members.length;
 
-  const timeLeft = new Date(match.expiresAt).getTime() - new Date().getTime();
-  const hoursLeft = Math.floor(timeLeft / (1000 * 60 * 60));
-  const minutesLeft = Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60));
+  const now = new Date();
+  const timeLeft = new Date(match.expiresAt).getTime() - now.getTime();
+  const isExpired = timeLeft <= 0;
+  const hoursLeft = Math.max(0, Math.floor(timeLeft / (1000 * 60 * 60)));
+  const minutesLeft = Math.max(
+    0,
+    Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60))
+  );
 
   if (match.status === "CONFIRMED") {
     return (
@@ -116,9 +121,11 @@ export default async function MatchDetailPage({
         </Link>
 
         <div className="mb-6">
-          <h1 className="text-3xl font-bold mb-2">你的匹配已就绪！</h1>
+          <h1 className="text-3xl font-bold mb-2">
+            {isExpired ? "本次匹配已结束" : "你的匹配已就绪！"}
+          </h1>
           <p className="text-[#B8A099]">
-            {hoursLeft}小时 {minutesLeft}分钟后过期
+            {isExpired ? "本次匹配已过期，可返回重新匹配或直接浏览近期开放餐桌。" : `${hoursLeft}小时 ${minutesLeft}分钟后过期`}
           </p>
         </div>
 
@@ -160,21 +167,29 @@ export default async function MatchDetailPage({
           ))}
         </div>
 
-        {!currentUserMember?.confirmed && (
-          <form
-            action={async () => {
-              "use server";
-              const { confirmMatch } = await import("@/lib/match-actions");
-              const res = await confirmMatch(match.id);
-              if (res.success) {
-                redirect(`/match/${match.id}`);
-              }
-            }}
-          >
-            <Button type="submit" className="w-full" size="lg">
-              确认加入
+        {isExpired ? (
+          <Link href="/events">
+            <Button className="w-full" size="lg">
+              浏览近期开放餐桌
             </Button>
-          </form>
+          </Link>
+        ) : (
+          !currentUserMember?.confirmed && (
+            <form
+              action={async () => {
+                "use server";
+                const { confirmMatch } = await import("@/lib/match-actions");
+                const res = await confirmMatch(match.id);
+                if (res.success) {
+                  redirect(`/match/${match.id}`);
+                }
+              }}
+            >
+              <Button type="submit" className="w-full" size="lg">
+                确认加入
+              </Button>
+            </form>
+          )
         )}
       </div>
     </div>

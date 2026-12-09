@@ -14,6 +14,7 @@ interface EventCardProps {
     imageUrl?: string | null;
     maxAttendees: number;
     priceAmount: number;
+    estimatedSpend?: string | null;
     status: string;
     creator: { id: string; name: string; avatarUrl?: string | null };
     _count: { attendances: number };
@@ -56,12 +57,12 @@ export function EventCard({ event }: EventCardProps) {
           <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/45 to-transparent" />
           <div className="absolute top-4 left-4">
             {event.priceAmount === 0 ? (
-              <span className="inline-flex items-center rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#271f1d] shadow-sm backdrop-blur-sm">
-                免费
+              <span className="inline-flex items-center rounded-full bg-white/92 px-3 py-1.5 text-xs font-semibold text-[#271f1d] shadow-sm backdrop-blur-sm">
+                免押金 · 餐费 AA
               </span>
             ) : (
-              <span className="inline-flex items-center rounded-full bg-[#271f1d]/82 px-3 py-1.5 text-xs font-semibold text-white shadow-sm backdrop-blur-sm">
-                ￥{event.priceAmount}
+              <span className="inline-flex items-center rounded-full bg-[#271f1d]/84 px-3 py-1.5 text-xs font-semibold text-white shadow-sm backdrop-blur-sm">
+                押金 ￥{event.priceAmount}（可退）· 餐费 AA
               </span>
             )}
           </div>

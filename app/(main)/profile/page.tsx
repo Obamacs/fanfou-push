@@ -381,7 +381,7 @@ export default function ProfilePage() {
               <h3 className="text-md font-bold text-[#271f1d]">活动出席保证金退款账号</h3>
             </div>
             <p className="text-xs text-[#8f7772] leading-relaxed">
-              晚餐聚会圆满结束后，我们将通过线下人工转账的方式，将您付过的保证金极速、精准退还至您绑定的以下账号中。请确保实名信息完全匹配！
+              晚餐聚会圆满结束后，经管理员核实按时出席，我们将在 24–48 小时内将您的出席押金全额转账退还至以下绑定的实名账户。请确保账号与实名认证姓名完全一致！
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -484,7 +484,7 @@ export default function ProfilePage() {
               </div>
               <h2 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">邀请好友，共享晚餐</h2>
               <p className="mt-2.5 text-xs sm:text-sm leading-relaxed text-white/90 max-w-xl">
-                每成功邀请一位新朋友注册饭否，你和Ta均可<strong>各获得一张免费餐券</strong>（单张价值 129 元），无门槛参加周四晚 20:00 的心仪盲盒聚餐！
+                每成功邀请一位新朋友注册饭否，你和Ta均可<strong>各获得一张报名服务费抵扣券</strong>，报名同城盲盒晚餐时可直接免除平台组织服务费（出席押金赴约后全退，餐费到店现场 AA）！
               </p>
 
               {inviteData ? (

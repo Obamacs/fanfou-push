@@ -127,12 +127,27 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
         currentUser.subscriptionStatus === "ACTIVE")
   );
 
-  // 1. Address Reveal: 24 hours before event
+  // 1. Address Reveal: 24 hours before event, strictly only for confirmed attendees / creator / admin
   const revealTime = new Date(eventDate.getTime() - 24 * 60 * 60 * 1000);
-  const isAddressRevealed = now >= revealTime || isCreator;
+  const isConfirmedAttendee = attendance?.status === "CONFIRMED";
+  const isAddressRevealed =
+    Boolean(currentUser) &&
+    (isCreator || isAdmin || (isConfirmedAttendee && now >= revealTime));
 
-  // 2. Attendee Reveal: At event start time
-  const isAttendeeRevealed = now >= eventDate || isCreator;
+  // 2. Attendee Reveal: At event start time, strictly only for confirmed attendees / creator / admin
+  const isAttendeeRevealed =
+    Boolean(currentUser) &&
+    (isCreator || isAdmin || (isConfirmedAttendee && now >= eventDate));
+
+  const BUDGET_REFERENCE_PRICES: Record<string, number> = {
+    "经济实惠 (￥50-100/人)": 75,
+    "中端品质 (￥100-200/人)": 150,
+    "轻奢小资 (￥200-350/人)": 275,
+    "高端奢华 (￥350+/人)": 400,
+  };
+  const refSpend = event.estimatedSpend || "中端品质 (￥100-200/人)";
+  const refPrice = BUDGET_REFERENCE_PRICES[refSpend] || 150;
+  const basePlatformFee = Math.round(refPrice * (serviceFeeRate / 100));
 
   const displayStatusLabel =
     displayStatus === "UPCOMING" ? "即将开始" :
@@ -226,7 +241,7 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                     {isAddressRevealed ? event.address : (
                       <>
                         <Lock className="w-3 h-3" />
-                        地点将在活动前24小时揭晓
+                        地点将在活动前 24 小时向已确认报名者揭晓
                       </>
                     )}
                   </div>
@@ -241,10 +256,21 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                 <Ticket className="w-4 h-4 text-[#2D2420]" />
               </div>
               <div>
-                <div className="text-xs text-[#B8A099] mb-0.5">费用</div>
-                <div className="text-[15px] font-semibold text-[#2D2420]">
-                  {event.priceAmount === 0 ? "免费" : `￥${event.priceAmount}`}
-                </div>
+                <div className="text-xs text-[#B8A099] mb-0.5">费用说明（不含餐费）</div>
+                {event.priceAmount === 0 ? (
+                  <div className="text-[15px] font-semibold text-[#2D2420]">
+                    免押金报名 · 餐费现场 AA
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <div className="text-[14px] font-semibold text-[#2D2420]">
+                      服务费 ￥{basePlatformFee}（有券可免）+ 押金 ￥{event.priceAmount}（赴约全退）
+                    </div>
+                    <div className="text-[12px] text-[#8f7772]">
+                      餐费不含在内，到店用餐后大家现场 AA；按时赴约后 24–48 小时内转账退还押金。
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </Card>
@@ -456,7 +482,7 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
         </Card>
 
         {/* Actions */}
-        <div className="flex gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row">
           {isCreator ? (
             <>
               <Link href={`/events/${event.id}/edit`}>
@@ -466,40 +492,67 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
               </Link>
               <DeleteEventButton eventId={event.id} />
             </>
-          ) : (
-            currentUser && (
-              isPastEvent || isCancelled ? (
-                <Button disabled className="w-full rounded-full bg-[#E8DCD8] text-white font-medium py-6 text-lg cursor-not-allowed">
-                  {isCancelled ? "活动已取消" : "活动已结束"}
-                </Button>
-              ) : (
-                <AttendButton
-                  eventId={event.id}
-                  initialIsAttending={isAttending}
-                  initialStatus={
-                    (attendance?.status as "CONFIRMED" | "PENDING" | "WAITLISTED" | null) || null
-                  }
-                  isFull={isFull}
-                  priceAmount={event.priceAmount}
-                  estimatedSpend={event.estimatedSpend}
-                  serviceFeeRate={serviceFeeRate}
-                  initialOrderCode={pendingOrder?.orderCode}
-                  initialOrderAmount={pendingOrder?.amount}
-                  initialPlatformFee={pendingOrder?.platformFee}
-                  initialDepositFee={pendingOrder?.depositFee}
-                  initialCouponCode={pendingOrder?.couponCode}
-                  initialWechatQRCodeUrl={runtimeSettings.wechatQRCodeUrl}
-                  initialAlipayQRCodeUrl={runtimeSettings.alipayQRCodeUrl}
-                  initialUserBilling={{
-                    hasPro,
-                    phone: currentUser.phone ?? null,
-                    refundMethod: (currentUser.refundMethod as "WECHAT" | "ALIPAY" | null) ?? null,
-                    refundAccount: currentUser.refundAccount ?? null,
-                    refundRealName: currentUser.refundRealName ?? null,
-                  }}
-                />
-              )
+          ) : currentUser ? (
+            isPastEvent || isCancelled ? (
+              <Button disabled className="w-full rounded-full bg-[#E8DCD8] text-white font-medium py-6 text-lg cursor-not-allowed">
+                {isCancelled ? "活动已取消" : "活动已结束"}
+              </Button>
+            ) : (
+              <AttendButton
+                eventId={event.id}
+                initialIsAttending={isAttending}
+                initialStatus={
+                  (attendance?.status as "CONFIRMED" | "PENDING" | "WAITLISTED" | null) || null
+                }
+                isFull={isFull}
+                priceAmount={event.priceAmount}
+                estimatedSpend={event.estimatedSpend}
+                serviceFeeRate={serviceFeeRate}
+                initialOrderCode={pendingOrder?.orderCode}
+                initialOrderAmount={pendingOrder?.amount}
+                initialPlatformFee={pendingOrder?.platformFee}
+                initialDepositFee={pendingOrder?.depositFee}
+                initialCouponCode={pendingOrder?.couponCode}
+                initialWechatQRCodeUrl={runtimeSettings.wechatQRCodeUrl}
+                initialAlipayQRCodeUrl={runtimeSettings.alipayQRCodeUrl}
+                initialUserBilling={{
+                  hasPro,
+                  phone: currentUser.phone ?? null,
+                  refundMethod: (currentUser.refundMethod as "WECHAT" | "ALIPAY" | null) ?? null,
+                  refundAccount: currentUser.refundAccount ?? null,
+                  refundRealName: currentUser.refundRealName ?? null,
+                }}
+              />
             )
+          ) : isPastEvent || isCancelled ? (
+            <Link href="/events" className="w-full sm:w-auto">
+              <Button variant="outline" className="w-full rounded-full border-[#e7d8d0] px-6 py-5 text-sm font-medium text-[#2D2420]">
+                {isCancelled ? "活动已取消 · 查看其他餐桌" : "活动已结束 · 查看近期开放餐桌"}
+              </Button>
+            </Link>
+          ) : (
+            <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#f0dfd7] bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-semibold text-[#2D2420]">
+                  想加入这一桌？登录后即可锁定席位
+                </p>
+                <p className="mt-1 text-xs text-[#8f7772]">
+                  支持 11 位手机号 10 秒短信注册，新用户可领抵扣券免报名服务费（餐费现场 AA）。
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2.5">
+                <Link href={`/login?next=/events/${event.id}`}>
+                  <Button className="rounded-full bg-[#FF2442] px-6 text-white hover:bg-[#e11c38]">
+                    登录并报名
+                  </Button>
+                </Link>
+                <Link href="/register">
+                  <Button variant="outline" className="rounded-full border-[#e7d8d0] bg-[#fbf7f4] px-5 text-[#2D2420] hover:bg-[#f2e7e1]">
+                    手机号注册
+                  </Button>
+                </Link>
+              </div>
+            </div>
           )}
         </div>
       </div>

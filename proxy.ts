@@ -28,7 +28,8 @@ export const config = {
   matcher: [
     "/admin/:path*",
     "/dashboard/:path*",
-    "/events/:path*",
+    "/events/new",
+    "/events/:id/edit",
     "/match/:path*",
     "/messages/:path*",
     "/profile/:path*",
