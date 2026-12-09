@@ -1,5 +1,12 @@
 import { db } from "@/lib/db";
 import { fetchResendEmailStats } from "@/lib/resend-stats";
+import {
+  cancelPendingFeishuAction,
+  executePendingFeishuAction,
+  listPendingFeishuActions,
+  prepareFeishuActionDraft,
+  type FeishuOpsActionType,
+} from "@/lib/feishu-ops-executor";
 
 const CST_OFFSET_MS = 8 * 60 * 60 * 1000;
 
@@ -272,16 +279,22 @@ export async function collectFeishuOpsSnapshot(options?: {
 
 function formatHelpMessage(): string {
   return [
-    "🤖 饭否运营助手（实时直连生产库 + DeepSeek V4.1 Flash）",
+    "🤖 饭否 AI 运营执行官（云端直连 · DeepSeek V4.1 Flash）",
     "",
-    "你可以直接用自然语言问我任何运营问题，或发送快捷词：",
-    "• 「概览 / 日报」— 查看站点大盘、新增用户、活动与待办",
-    "• 「报名 / 名单」— 查看近期活动报名进度、姓名、手机号与订单号",
-    "• 「订单」— 查看待核对收款订单与待退押金",
-    "• 「邮件」— 查看近 7 天 Resend 邮件送达与退信情况",
-    "• 「健康」— 检查数据库延迟与线上服务状态",
+    "【查状态（秒回）】",
+    "• 「概览 / 日报」— 站点大盘、新增用户、活动与待办",
+    "• 「报名 / 名单」— 近期活动报名者姓名、手机号与订单号",
+    "• 「订单」— 待确认收款订单与待退押金",
+    "• 「邮件」— 近 7 天 Resend 邮件送达情况",
+    "• 「健康」— 数据库响应延迟与服务状态",
     "",
-    "示例提问：「本周四活动报名了几个人？手机号发我一下」「最近三天有哪些新用户注册？」",
+    "【执行运营（自动预览 → 回复「确认 XXXX」才生效）】",
+    "• 发布活动：「发一场下周四晚 18:30 长沙天心区 6 人盲盒晚餐，人均 80，押金 15，地点是 XXX」",
+    "• 确认收款：「确认订单 MM489297」",
+    "• 标记退押金：「退押金 MM489297」",
+    "• 群发邮件：「给长沙还没报名本周四活动的用户发一封补位邀请邮件」",
+    "• 改活动状态：「把长沙天心区盲盒晚餐改为已结束」",
+    "• 查看草稿：「草稿」 | 放弃草稿：「取消 XXXX」",
   ].join("\n");
 }
 
@@ -392,14 +405,212 @@ function formatEmailsReply(snap: FeishuOpsSnapshot): string {
   return lines.join("\n");
 }
 
-export async function answerFeishuOpsQuery(rawText: string): Promise<string> {
+function getCurrentCstContext(): string {
+  const now = new Date();
+  const cst = new Date(now.getTime() + CST_OFFSET_MS);
+  const weekDays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  const yyyy = cst.getUTCFullYear();
+  const mm = String(cst.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(cst.getUTCDate()).padStart(2, "0");
+  const hh = String(cst.getUTCHours()).padStart(2, "0");
+  const mi = String(cst.getUTCMinutes()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}（${weekDays[cst.getUTCDay()]}，Asia/Shanghai UTC+8）`;
+}
+
+async function tryParseActionIntent(
+  question: string,
+  snap: FeishuOpsSnapshot
+): Promise<
+  | { intent: "QUERY" }
+  | { intent: "CLARIFY"; message: string }
+  | { intent: "ACTION"; action: FeishuOpsActionType; payload: Record<string, unknown> }
+> {
+  const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
+  if (!apiKey) return { intent: "QUERY" };
+
+  const model = process.env.DEEPSEEK_MODEL?.trim() || "deepseek-flash";
+  const baseUrl = (
+    process.env.DEEPSEEK_BASE_URL?.trim() || "https://api.deepseek.com"
+  ).replace(/\/$/, "");
+
+  try {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        thinking: { type: "disabled" },
+        temperature: 0.1,
+        max_tokens: 700,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: `你是「饭否（meal-meet.com）」飞书运营机器人的意图解析器。请判断创始人消息是「只读查询 (QUERY)」还是「执行运营操作 (ACTION)」，并严格输出 JSON。
+
+当前北京时间：${getCurrentCstContext()}
+
+当前待开始活动：
+${JSON.stringify(
+  snap.upcomingEvents.map((e) => ({
+    id: e.id,
+    title: e.title,
+    city: e.city,
+    date: e.dateLabel,
+    seatsRemaining: e.seatsRemaining,
+  }))
+)}
+
+当前待确认订单：
+${JSON.stringify(snap.pendingOrders.slice(0, 10))}
+
+你只能输出以下三种 JSON 之一：
+1. 如果是询问数据、查看情况、统计分析（即使提到“昨天发邮件的情况”“报名的活动”等）：
+   {"intent":"QUERY"}
+
+2. 如果是要执行操作但缺少必填信息（如发活动未给日期或地点）：
+   {"intent":"CLARIFY","message":"简洁说明还需要补充哪几项信息"}
+
+3. 如果是要执行以下 6 种操作之一，输出：
+   {"intent":"ACTION","action":"<ACTION_TYPE>","payload":{...}}
+
+支持的 ACTION_TYPE 与 payload 规范：
+- CREATE_EVENT:
+  {
+    "title": "盲盒标题，绝不要在标题中泄露具体餐厅名，只写城市/区域与主题",
+    "description": "简洁温暖的活动介绍（不要泄露具体餐厅名）",
+    "type": "聚餐晚宴|饮品小聚|运动健身|文化娱乐|户外探索|学习分享|创意手工|其他",
+    "city": "长沙",
+    "address": "完整具体餐厅地址（24小时前系统自动保密）",
+    "date": "ISO 8601 UTC 时间（将北京时间减8小时，例如 2026-12-17 18:30 北京时间 = 2026-12-17T10:30:00.000Z）",
+    "maxAttendees": 6,
+    "priceAmount": 15,
+    "estimatedSpend": "经济实惠 (￥50-100/人) | 中端品质 (￥100-200/人) | 轻奢小资 (￥200-350/人) | 高端奢华 (￥350+/人)",
+    "estimatedCuisine": "香辣湘菜/川菜",
+    "estimatedSpicy": "微辣",
+    "alcoholPolicy": "自由饮酒"
+  }
+- UPDATE_EVENT_STATUS:
+  {"eventId":"可选活动ID","title":"活动标题关键词","status":"UPCOMING|ONGOING|COMPLETED|CANCELLED"}
+- CONFIRM_ORDER:
+  {"orderCode":"MMxxxxxx"}
+- CANCEL_ORDER:
+  {"orderCode":"MMxxxxxx"}
+- REFUND_ORDER:
+  {"orderCode":"MMxxxxxx","mode":"refund|forfeit"}
+- BROADCAST_EMAIL:
+  {
+    "subject": "邮件主题",
+    "paragraphs": ["第一段", "第二段", "第三段"],
+    "ctaText": "按钮文案",
+    "ctaUrl": "https://meal-meet.com/events 或具体活动链接 https://meal-meet.com/events/<id>",
+    "filter": {
+      "city": "可选城市名（如 长沙）",
+      "onlyOnboarded": false,
+      "onlyNoPhone": false,
+      "excludeEventId": "可选：排除已报名该活动的ID"
+    }
+  }`,
+          },
+          { role: "user", content: question },
+        ],
+      }),
+      signal: AbortSignal.timeout(18000),
+    });
+
+    if (!res.ok) return { intent: "QUERY" };
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const raw = data.choices?.[0]?.message?.content?.trim();
+    if (!raw) return { intent: "QUERY" };
+
+    const parsed = JSON.parse(raw) as {
+      intent?: string;
+      action?: FeishuOpsActionType;
+      payload?: Record<string, unknown>;
+      message?: string;
+    };
+
+    if (
+      parsed.intent === "ACTION" &&
+      parsed.action &&
+      parsed.payload &&
+      typeof parsed.payload === "object"
+    ) {
+      return {
+        intent: "ACTION",
+        action: parsed.action,
+        payload: parsed.payload,
+      };
+    }
+
+    if (parsed.intent === "CLARIFY" && typeof parsed.message === "string") {
+      return { intent: "CLARIFY", message: parsed.message };
+    }
+
+    return { intent: "QUERY" };
+  } catch (err) {
+    console.error("[FEISHU-INTENT] Parse failed, falling back to QUERY:", err);
+    return { intent: "QUERY" };
+  }
+}
+
+export async function answerFeishuOpsQuery(
+  rawText: string,
+  senderOpenId?: string
+): Promise<string> {
   // Strip Feishu group @mention placeholders like "@_user_1 "
   const question = rawText.replace(/@_user_\d+/g, "").trim();
   if (!question || /^(帮助|菜单|指令|help|\?|？)$/i.test(question)) {
     return formatHelpMessage();
   }
 
-  // Fast deterministic replies for common one-word commands
+  // 1. Confirmation / cancellation / draft inspection commands
+  if (senderOpenId) {
+    const confirmMatch = question.match(/^(?:确认|执行|confirm)\s*#?([A-Za-z0-9]{4})$/i);
+    if (confirmMatch) {
+      return executePendingFeishuAction(confirmMatch[1], senderOpenId);
+    }
+
+    const cancelMatch = question.match(/^(?:取消|放弃|cancel)\s*#?([A-Za-z0-9]{4})$/i);
+    if (cancelMatch) {
+      return cancelPendingFeishuAction(cancelMatch[1], senderOpenId);
+    }
+
+    if (/^(草稿|待确认|待执行|pending)$/i.test(question)) {
+      return listPendingFeishuActions(senderOpenId);
+    }
+
+    // Fast deterministic order shortcuts
+    const confirmOrderMatch = question.match(/^(?:确认订单|确认收款)\s*#?(MM\d+)$/i);
+    if (confirmOrderMatch) {
+      return prepareFeishuActionDraft(senderOpenId, "CONFIRM_ORDER", {
+        orderCode: confirmOrderMatch[1].toUpperCase(),
+      });
+    }
+
+    const cancelOrderMatch = question.match(/^取消订单\s*#?(MM\d+)$/i);
+    if (cancelOrderMatch) {
+      return prepareFeishuActionDraft(senderOpenId, "CANCEL_ORDER", {
+        orderCode: cancelOrderMatch[1].toUpperCase(),
+      });
+    }
+
+    const refundOrderMatch = question.match(/^(?:退押金|退款|标记退款)\s*#?(MM\d+)$/i);
+    if (refundOrderMatch) {
+      return prepareFeishuActionDraft(senderOpenId, "REFUND_ORDER", {
+        orderCode: refundOrderMatch[1].toUpperCase(),
+        mode: "refund",
+      });
+    }
+  }
+
+  // 2. Fast deterministic read-only shortcuts
   if (/^(健康|状态|ping|health)$/i.test(question)) {
     const snap = await collectFeishuOpsSnapshot({ includeEmails: false });
     return `🟢 饭否（meal-meet.com）运行正常\n检查时间：${snap.checkedAtCst}\n数据库响应：${snap.dbLatencyMs}ms\n活跃用户：${snap.counts.totalActive} | 待开始活动：${snap.upcomingEvents.length} 场 | 待确认订单：${snap.pendingOrders.length} 笔`;
@@ -425,9 +636,31 @@ export async function answerFeishuOpsQuery(rawText: string): Promise<string> {
     return formatEmailsReply(snap);
   }
 
-  // Natural-language query -> collect live snapshot & ask DeepSeek V4.1 Flash
+  // 3. Natural-language action intent detection (only when action verbs appear)
+  const looksLikeAction =
+    Boolean(senderOpenId) &&
+    /(发布|发一场|新建|创建活动|发活动|群发|发邮件|发一封|确认订单|确认收款|退押金|标记退款|取消订单|取消活动|结束活动|改成已结束|改为已结束|改为已取消)/.test(
+      question
+    );
+
   const needEmails = /邮件|送达|退信|群发|周报|日报|整体|运营|情况|怎么样/.test(question);
   const snap = await collectFeishuOpsSnapshot({ includeEmails: needEmails });
+
+  if (looksLikeAction && senderOpenId) {
+    const intentResult = await tryParseActionIntent(question, snap);
+    if (intentResult.intent === "ACTION") {
+      return prepareFeishuActionDraft(
+        senderOpenId,
+        intentResult.action,
+        intentResult.payload
+      );
+    }
+    if (intentResult.intent === "CLARIFY") {
+      return `📝 ${intentResult.message}`;
+    }
+  }
+
+  // 4. Natural-language read-only Q&A via DeepSeek V4.1 Flash
   const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
 
   if (!apiKey) {

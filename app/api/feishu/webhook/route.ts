@@ -210,7 +210,7 @@ export async function POST(req: NextRequest) {
           return;
         }
 
-        const answer = await answerFeishuOpsQuery(userText);
+        const answer = await answerFeishuOpsQuery(userText, senderOpenId);
         await replyFeishuMessage(messageId, answer, chatId);
 
         if (eventId) {
