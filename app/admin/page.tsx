@@ -1,8 +1,9 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Card } from "@/components/ui/card";
-import { AlertCircle, CalendarDays, ClipboardList, Flag, Sparkles, Tags, Users } from "lucide-react";
+import { AlertCircle, CalendarDays, ClipboardList, CreditCard, Flag, Mail, Plus, Sparkles, Tags, Users } from "lucide-react";
 
 interface AdminStatsRow {
   totalUsers: bigint;
@@ -145,8 +146,43 @@ export default async function AdminDashboard() {
             <Sparkles className="h-3.5 w-3.5" />
             Operations
           </div>
-          <h1 className="text-4xl font-semibold tracking-tight text-white">仪表板</h1>
+          <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">仪表板</h1>
           <p className="mt-2 text-sm text-[#b8a099]">查看用户、活动和匹配运营状态。</p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          <Link
+            href="/admin/events/create"
+            prefetch={false}
+            className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#FF2442] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#e11c38] active:scale-95"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            发布新活动
+          </Link>
+          <Link
+            href="/admin/orders"
+            prefetch={false}
+            className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/15 active:scale-95"
+          >
+            <CreditCard className="h-3.5 w-3.5 text-[#ff8b72]" />
+            核对订单
+          </Link>
+          <Link
+            href="/admin/broadcast"
+            prefetch={false}
+            className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/15 active:scale-95"
+          >
+            <Mail className="h-3.5 w-3.5 text-[#ff8b72]" />
+            群发邮件
+          </Link>
+          <Link
+            href="/admin/events"
+            prefetch={false}
+            className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/15 active:scale-95"
+          >
+            <CalendarDays className="h-3.5 w-3.5 text-[#ff8b72]" />
+            活动名单
+          </Link>
         </div>
       </div>
 
