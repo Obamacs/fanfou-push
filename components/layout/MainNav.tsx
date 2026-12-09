@@ -65,6 +65,7 @@ export function MainNav({ userInitial, userName, userCity }: MainNavProps) {
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={false}
                   className={
                     active
                       ? "rounded-full bg-[#18110f] px-4 py-1.5 text-[13px] font-medium text-white shadow-xs transition-all"
@@ -147,6 +148,7 @@ export function MainNav({ userInitial, userName, userCity }: MainNavProps) {
               <Link
                 key={href}
                 href={href}
+                prefetch={false}
                 className="relative flex min-w-[56px] flex-1 flex-col items-center justify-center gap-0.5 py-1 transition-transform active:scale-90"
               >
                 <span

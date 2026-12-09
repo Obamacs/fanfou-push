@@ -4,80 +4,106 @@ import { redirect } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { AlertCircle, CalendarDays, ClipboardList, Flag, Sparkles, Tags, Users } from "lucide-react";
 
-async function getAdminDashboardData() {
-  try {
-    const [
-      totalUsers,
-      activeUsers,
-      totalEvents,
-      openReports,
-      totalQuestions,
-      totalInterests,
-      onboardedUsers,
-      users,
-      events,
-    ] = await Promise.all([
-      db.user.count(),
-      db.user.count({ where: { isActive: true, isBanned: false } }),
-      db.event.count(),
-      db.report.count({ where: { status: "OPEN" } }),
-      db.questionnaireQuestion.count(),
-      db.interest.count(),
-      db.user.count({ where: { isOnboarded: true } }),
-      db.user.findMany({
-        orderBy: { createdAt: "desc" },
-        take: 5,
-        select: {
-          id: true,
-          email: true,
-          phone: true,
-          name: true,
-          isActive: true,
-          isBanned: true,
-          createdAt: true,
-        },
-      }),
-      db.event.findMany({
-        orderBy: { createdAt: "desc" },
-        take: 5,
-        select: {
-          id: true,
-          title: true,
-          city: true,
-          status: true,
-          createdAt: true,
-          _count: { select: { attendances: true } },
-        },
-      }),
-    ]);
+interface AdminStatsRow {
+  totalUsers: bigint;
+  activeUsers: bigint;
+  onboardedUsers: bigint;
+  totalEvents: bigint;
+  openReports: bigint;
+  totalQuestions: bigint;
+  totalInterests: bigint;
+}
 
-    return {
-      totalUsers,
-      activeUsers,
-      totalEvents,
-      openReports,
-      totalQuestions,
-      totalInterests,
-      onboardedUsers,
-      users,
-      events,
-      unavailable: false,
-    };
-  } catch (error) {
-    console.error("Admin dashboard data unavailable:", error);
-    return {
-      totalUsers: 0,
-      activeUsers: 0,
-      totalEvents: 0,
-      openReports: 0,
-      totalQuestions: 0,
-      totalInterests: 0,
-      onboardedUsers: 0,
-      users: [],
-      events: [],
-      unavailable: true,
-    };
+async function queryAdminDashboardOnce() {
+  const [statsRows, users, events] = await Promise.all([
+    db.$queryRaw<AdminStatsRow[]>`
+      SELECT
+        (SELECT COUNT(*) FROM "User") AS "totalUsers",
+        (SELECT COUNT(*) FROM "User" WHERE "isActive" = true AND "isBanned" = false) AS "activeUsers",
+        (SELECT COUNT(*) FROM "User" WHERE "isOnboarded" = true) AS "onboardedUsers",
+        (SELECT COUNT(*) FROM "Event") AS "totalEvents",
+        (SELECT COUNT(*) FROM "Report" WHERE "status" = 'OPEN') AS "openReports",
+        (SELECT COUNT(*) FROM "QuestionnaireQuestion") AS "totalQuestions",
+        (SELECT COUNT(*) FROM "Interest") AS "totalInterests"
+    `,
+    db.user.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: {
+        id: true,
+        email: true,
+        phone: true,
+        name: true,
+        isActive: true,
+        isBanned: true,
+        createdAt: true,
+      },
+    }),
+    db.event.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: {
+        id: true,
+        title: true,
+        city: true,
+        status: true,
+        createdAt: true,
+        _count: { select: { attendances: true } },
+      },
+    }),
+  ]);
+
+  const row = statsRows[0];
+  return {
+    totalUsers: Number(row?.totalUsers ?? 0),
+    activeUsers: Number(row?.activeUsers ?? 0),
+    totalEvents: Number(row?.totalEvents ?? 0),
+    openReports: Number(row?.openReports ?? 0),
+    totalQuestions: Number(row?.totalQuestions ?? 0),
+    totalInterests: Number(row?.totalInterests ?? 0),
+    onboardedUsers: Number(row?.onboardedUsers ?? 0),
+    users,
+    events,
+    unavailable: false,
+  };
+}
+
+async function getAdminDashboardData() {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await queryAdminDashboardOnce();
+    } catch (error) {
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        continue;
+      }
+      console.error("Admin dashboard data unavailable:", error);
+      return {
+        totalUsers: 0,
+        activeUsers: 0,
+        totalEvents: 0,
+        openReports: 0,
+        totalQuestions: 0,
+        totalInterests: 0,
+        onboardedUsers: 0,
+        users: [],
+        events: [],
+        unavailable: true,
+      };
+    }
   }
+  return {
+    totalUsers: 0,
+    activeUsers: 0,
+    totalEvents: 0,
+    openReports: 0,
+    totalQuestions: 0,
+    totalInterests: 0,
+    onboardedUsers: 0,
+    users: [],
+    events: [],
+    unavailable: true,
+  };
 }
 
 export default async function AdminDashboard() {

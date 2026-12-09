@@ -31,6 +31,7 @@ export function AdminNavLinks() {
           <Link
             key={item.href}
             href={item.href}
+            prefetch={false}
             className={
               isActive
                 ? "font-semibold text-[#ff2442] transition-colors hover:text-[#ff6b5f]"
