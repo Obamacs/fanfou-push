@@ -1,5 +1,5 @@
 /**
- * 轻量级业务告警与运营简报服务
+ * 轻量级业务告警与飞书双向运营通知服务
  * 支持 飞书企业自建应用 (Open API) 及 通用 Webhook。
  */
 
@@ -8,16 +8,28 @@ let feishuTokenCache: { token: string; expireAt: number } | null = null;
 // 缓存手机号到 open_id 的映射
 const mobileOpenIdCache = new Map<string, string>();
 
-async function getFeishuTenantToken(appId: string, appSecret: string): Promise<string> {
+export async function getFeishuTenantToken(
+  appId?: string,
+  appSecret?: string
+): Promise<string> {
+  const id = (appId ?? process.env.FEISHU_APP_ID)?.trim();
+  const secret = (appSecret ?? process.env.FEISHU_APP_SECRET)?.trim();
+  if (!id || !secret) {
+    throw new Error("FEISHU_APP_ID or FEISHU_APP_SECRET is not configured");
+  }
+
   if (feishuTokenCache && feishuTokenCache.expireAt > Date.now() + 5 * 60 * 1000) {
     return feishuTokenCache.token;
   }
 
-  const res = await fetch("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
-  });
+  const res = await fetch(
+    "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ app_id: id, app_secret: secret }),
+    }
+  );
 
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
@@ -37,10 +49,13 @@ async function getFeishuTenantToken(appId: string, appSecret: string): Promise<s
   return data.tenant_access_token;
 }
 
-async function resolveFeishuRecipient(
+export async function resolveFeishuRecipient(
   token: string,
   rawId: string
-): Promise<{ receiveIdType: "open_id" | "chat_id" | "union_id" | "email" | "user_id"; receiveId: string }> {
+): Promise<{
+  receiveIdType: "open_id" | "chat_id" | "union_id" | "email" | "user_id";
+  receiveId: string;
+}> {
   const id = rawId.trim();
 
   if (id.startsWith("ou_")) return { receiveIdType: "open_id", receiveId: id };
@@ -77,9 +92,13 @@ async function resolveFeishuRecipient(
     }
 
     const userList: Array<{ user_id?: string }> = lookupBody.data?.user_list ?? [];
-    const matched = userList.find((u) => typeof u.user_id === "string" && u.user_id.length > 0);
+    const matched = userList.find(
+      (u) => typeof u.user_id === "string" && u.user_id.length > 0
+    );
     if (!matched?.user_id) {
-      throw new Error("Feishu mobile lookup returned no matching open_id (check app contact scope or use ou_xxx open_id)");
+      throw new Error(
+        "Feishu mobile lookup returned no matching open_id (check app contact scope or use ou_xxx open_id)"
+      );
     }
 
     mobileOpenIdCache.set(normalizedMobile, matched.user_id);
@@ -89,19 +108,49 @@ async function resolveFeishuRecipient(
   return { receiveIdType: "user_id", receiveId: id };
 }
 
-async function sendFeishuTextMessage(text: string, logTag: string): Promise<boolean> {
-  const feishuAppId = process.env.FEISHU_APP_ID?.trim();
-  const feishuAppSecret = process.env.FEISHU_APP_SECRET?.trim();
-  const feishuReceiveId = process.env.FEISHU_RECEIVE_ID?.trim();
+/**
+ * Resolves the authorized owner's Feishu open_id(s) for interactive Ops Bot access control.
+ * Uses FEISHU_ALLOWED_OPEN_IDS (comma-separated) if configured, plus resolves FEISHU_RECEIVE_ID.
+ */
+export async function getAuthorizedFeishuOpenIds(): Promise<Set<string>> {
+  const allowed = new Set<string>();
 
-  if (!feishuAppId || !feishuAppSecret || !feishuReceiveId) {
-    return false;
+  const explicit = process.env.FEISHU_ALLOWED_OPEN_IDS?.trim();
+  if (explicit) {
+    for (const part of explicit.split(",")) {
+      const cleaned = part.trim();
+      if (cleaned) allowed.add(cleaned);
+    }
   }
 
-  try {
-    const token = await getFeishuTenantToken(feishuAppId, feishuAppSecret);
-    const { receiveIdType, receiveId } = await resolveFeishuRecipient(token, feishuReceiveId);
+  const receiveId = process.env.FEISHU_RECEIVE_ID?.trim();
+  if (receiveId) {
+    if (receiveId.startsWith("ou_")) {
+      allowed.add(receiveId);
+    } else if (/^\+?\d{8,15}$/.test(receiveId)) {
+      try {
+        const token = await getFeishuTenantToken();
+        const resolved = await resolveFeishuRecipient(token, receiveId);
+        if (resolved.receiveIdType === "open_id") {
+          allowed.add(resolved.receiveId);
+        }
+      } catch (err) {
+        console.error("[FEISHU-AUTH] Failed to resolve FEISHU_RECEIVE_ID to open_id:", err);
+      }
+    }
+  }
 
+  return allowed;
+}
+
+export async function sendFeishuMessageToTarget(
+  receiveIdType: "open_id" | "chat_id" | "union_id" | "email" | "user_id",
+  receiveId: string,
+  text: string,
+  logTag: string = "FEISHU-SEND-FAILED"
+): Promise<boolean> {
+  try {
+    const token = await getFeishuTenantToken();
     const res = await fetch(
       `https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=${receiveIdType}`,
       {
@@ -135,6 +184,69 @@ async function sendFeishuTextMessage(text: string, logTag: string): Promise<bool
     }
 
     return true;
+  } catch (err) {
+    console.error(`[${logTag}] Exception:`, err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
+export async function replyFeishuMessage(
+  messageId: string,
+  text: string,
+  fallbackChatId?: string
+): Promise<boolean> {
+  try {
+    const token = await getFeishuTenantToken();
+    const res = await fetch(
+      `https://open.feishu.cn/open-apis/im/v1/messages/${encodeURIComponent(messageId)}/reply`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json; charset=utf-8",
+        },
+        body: JSON.stringify({
+          msg_type: "text",
+          content: JSON.stringify({ text }),
+        }),
+      }
+    );
+
+    const bodyText = await res.text().catch(() => "");
+    if (res.ok) {
+      try {
+        const parsed = JSON.parse(bodyText);
+        if (parsed.code === 0) return true;
+        console.error(`[FEISHU-REPLY-FAILED] Code: ${parsed.code}, Msg: ${parsed.msg}`);
+      } catch {
+        return true;
+      }
+    } else {
+      console.error(`[FEISHU-REPLY-FAILED] Status: ${res.status}, Body: ${bodyText}`);
+    }
+  } catch (err) {
+    console.error("[FEISHU-REPLY-FAILED] Exception:", err instanceof Error ? err.message : err);
+  }
+
+  if (fallbackChatId) {
+    return sendFeishuMessageToTarget("chat_id", fallbackChatId, text, "FEISHU-CHAT-FALLBACK");
+  }
+  return false;
+}
+
+async function sendFeishuTextMessage(text: string, logTag: string): Promise<boolean> {
+  const feishuAppId = process.env.FEISHU_APP_ID?.trim();
+  const feishuAppSecret = process.env.FEISHU_APP_SECRET?.trim();
+  const feishuReceiveId = process.env.FEISHU_RECEIVE_ID?.trim();
+
+  if (!feishuAppId || !feishuAppSecret || !feishuReceiveId) {
+    return false;
+  }
+
+  try {
+    const token = await getFeishuTenantToken(feishuAppId, feishuAppSecret);
+    const { receiveIdType, receiveId } = await resolveFeishuRecipient(token, feishuReceiveId);
+    return sendFeishuMessageToTarget(receiveIdType, receiveId, text, logTag);
   } catch (err) {
     console.error(`[${logTag}] Exception:`, err instanceof Error ? err.message : err);
     return false;

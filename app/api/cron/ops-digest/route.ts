@@ -75,7 +75,14 @@ export async function GET(req: NextRequest) {
           city: true,
           date: true,
           maxAttendees: true,
-          attendances: { select: { status: true } },
+          attendances: {
+            where: { status: { not: "CANCELLED" } },
+            orderBy: { joinedAt: "asc" },
+            select: {
+              status: true,
+              user: { select: { name: true, phone: true, refundRealName: true } },
+            },
+          },
         },
       }),
       db.event.findMany({
@@ -134,10 +141,16 @@ export async function GET(req: NextRequest) {
       lines.push(`📅 待开始活动：${upcomingEventsRaw.length} 场`);
       for (const ev of upcomingEventsRaw) {
         const confirmed = ev.attendances.filter((a) => a.status === "CONFIRMED").length;
+        const pending = ev.attendances.filter((a) => a.status === "PENDING").length;
         const remaining = Math.max(ev.maxAttendees - confirmed, 0);
         lines.push(
-          `  • [${ev.city}] ${ev.title} (${formatShanghaiDateTime(ev.date)})：${confirmed}/${ev.maxAttendees}，余 ${remaining} 位`
+          `  • [${ev.city}] ${ev.title} (${formatShanghaiDateTime(ev.date)})：已确认 ${confirmed}/${ev.maxAttendees}，待确认 ${pending}，余 ${remaining} 位`
         );
+        for (const att of ev.attendances.slice(0, 8)) {
+          lines.push(
+            `     └ ${att.user.name}${att.user.refundRealName ? `(${att.user.refundRealName})` : ""} | ${att.user.phone || "无手机"} | ${att.status}`
+          );
+        }
       }
     }
 
