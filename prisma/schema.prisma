@@ -123,6 +123,9 @@ model User {
   inviteCodeUsed    InviteCodeUsage? @relation("InviteCodeUsed")
   coupons           FreeCoupon[]     @relation("UserCoupons")
   reservationOrders ReservationOrder[]
+  notifications     Notification[]
+  notificationSettings NotificationSettings?
+  messageEmailLogs  MessageEmailLog[]
 
   @@index([isActive])
   @@index([isBanned])
@@ -338,11 +341,56 @@ model DirectMessage {
 
   sender   User @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
   receiver User @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+  emailLogs MessageEmailLog[]
 
   @@index([createdAt])
   @@index([receiverId, isRead, senderId])
   @@index([senderId, receiverId, createdAt])
   @@index([receiverId, senderId, createdAt])
+}
+
+// ============ Notifications ============
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String   // "NEW_MESSAGE", "MATCH_CONFIRMED", "EVENT_REMINDER"
+  title     String
+  content   String
+  dataJson  Json?
+  isRead    Boolean  @default(false)
+  link      String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@index([userId, createdAt])
+}
+
+model NotificationSettings {
+  userId                 String  @id
+  newMessageNotification Boolean @default(true)
+  emailNewMessage        Boolean @default(true)
+  emailMatchConfirmed    Boolean @default(true)
+  emailEventReminder     Boolean @default(true)
+  updatedAt              DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model MessageEmailLog {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  sentAt    DateTime @default(now())
+
+  directMessage DirectMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId, sentAt])
+  @@index([sentAt])
 }
 
 // ============ Ratings ============

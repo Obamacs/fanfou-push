@@ -40,7 +40,7 @@ export async function GET() {
     // message per partner — 3 queries total instead of 3 per partner.
     const [partners, unreadGroups, lastMessages] = await Promise.all([
       db.user.findMany({
-        where: { id: { in: partnerIds } },
+        where: { id: { in: partnerIds }, isActive: true, isBanned: false },
         select: { id: true, name: true, avatarUrl: true },
       }),
       db.directMessage.groupBy({
@@ -69,18 +69,21 @@ export async function GET() {
     const unreadByPartner = new Map(unreadGroups.map((g) => [g.senderId, g._count._all]));
     const lastMessageByPartner = new Map(lastMessages.map((m) => [m.partnerId, m]));
 
-    const result = partnerIds.map((partnerId) => {
+    const result = partnerIds.flatMap((partnerId) => {
       const partner = partnerById.get(partnerId);
       const lastMsg = lastMessageByPartner.get(partnerId);
 
-      return {
+      // Hide conversations that cannot be opened under current safety rules.
+      if (!partner || !lastMsg) return [];
+
+      return [{
         partnerId,
-        partnerName: partner?.name || "未知用户",
-        partnerAvatar: partner?.avatarUrl || null,
-        lastMessage: lastMsg?.content || "",
-        lastMessageTime: lastMsg?.createdAt || new Date(0),
+        partnerName: partner.name || "未知用户",
+        partnerAvatar: partner.avatarUrl || null,
+        lastMessage: lastMsg.content,
+        lastMessageTime: lastMsg.createdAt,
         unreadCount: unreadByPartner.get(partnerId) || 0,
-      };
+      }];
     });
 
     // 3. Sort by latest message time

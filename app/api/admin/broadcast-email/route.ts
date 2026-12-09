@@ -228,7 +228,6 @@ export async function POST(req: NextRequest) {
         filter,
         recipientCount: recipients.length,
         skippedCount,
-        recipients,
       });
     }
 

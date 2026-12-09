@@ -16,10 +16,10 @@ export async function GET(
     const afterDate = afterParam ? new Date(afterParam) : null;
     const hasValidAfter = Boolean(afterDate && !Number.isNaN(afterDate.getTime()));
 
-    const [otherUser, sharedEventsCount, rawMessages] = await Promise.all([
+    const [otherUser, sharedEventsCount, blocked, rawMessages] = await Promise.all([
       db.user.findUnique({
         where: { id: userId },
-        select: { id: true, name: true, avatarUrl: true },
+        select: { id: true, name: true, avatarUrl: true, isBanned: true, isActive: true },
       }),
       db.event.count({
         where: {
@@ -29,6 +29,15 @@ export async function GET(
             { attendances: { some: { userId, status: "CONFIRMED" } } },
           ],
         },
+      }),
+      db.block.findFirst({
+        where: {
+          OR: [
+            { blockerId: currentUserId, blockedId: userId },
+            { blockerId: userId, blockedId: currentUserId },
+          ],
+        },
+        select: { blockerId: true },
       }),
       db.directMessage.findMany({
         where: {
@@ -50,6 +59,14 @@ export async function GET(
 
     if (!otherUser) {
       return NextResponse.json({ error: "用户不存在" }, { status: 404 });
+    }
+
+    if (otherUser.isBanned || !otherUser.isActive) {
+      return NextResponse.json({ error: "该用户当前无法接收消息" }, { status: 404 });
+    }
+
+    if (blocked) {
+      return NextResponse.json({ error: "无法查看与该用户的消息" }, { status: 403 });
     }
 
     if (sharedEventsCount === 0) {

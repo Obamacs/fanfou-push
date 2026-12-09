@@ -121,13 +121,28 @@ export async function POST(
         });
 
         if (!existingMsg) {
-          await db.directMessage.create({
+          const message = await db.directMessage.create({
             data: {
               senderId: userId,
               receiverId: targetUserId,
               content: "✨ 恭喜！我们在刚才的活动中互相心动了，来打个招呼吧！",
             },
           });
+
+          try {
+            await db.notification.create({
+              data: {
+                userId: targetUserId,
+                type: "NEW_MESSAGE",
+                title: "你收到一条新的饭局消息",
+                content: "你和一位同桌朋友互相心动了，点开查看消息。",
+                link: `/messages/${userId}`,
+                dataJson: { senderId: userId, messageId: message.id },
+              },
+            });
+          } catch (error) {
+            console.error("Failed to create notification for mutual connect message", message.id, error);
+          }
         }
       }
     }
