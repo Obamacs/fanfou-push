@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { resolveAmapLocation } from "@/lib/amap";
 import { EVENT_TYPES } from "@/lib/constants";
 import { createEventSchema, formatValidationErrors } from "@/lib/validation";
 import { requirePermission, logAuditEvent } from "@/lib/permissions";
@@ -144,6 +145,9 @@ export async function POST(req: NextRequest) {
     const eventDate = new Date(date);
     const max = Math.max(2, Math.min(200, maxAttendees || 6));
     const price = Math.max(0, Math.min(10000, priceAmount || 0));
+    const resolvedLocation = address
+      ? await resolveAmapLocation(address, city)
+      : null;
 
     const event = await db.$transaction(async (tx) => {
       const newEvent = await tx.event.create({
@@ -152,6 +156,8 @@ export async function POST(req: NextRequest) {
           type,
           city,
           address,
+          latitude: resolvedLocation?.latitude ?? null,
+          longitude: resolvedLocation?.longitude ?? null,
           date: eventDate,
           maxAttendees: max,
           priceAmount: price,

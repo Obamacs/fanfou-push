@@ -1,5 +1,6 @@
 import { requireAdminOrOpsKey } from "@/lib/api-helpers";
 import { logAdminAction } from "@/lib/admin-audit";
+import { resolveAmapLocation } from "@/lib/amap";
 import { db } from "@/lib/db";
 import { createEventSchema, formatValidationErrors } from "@/lib/validation";
 import { revalidatePath } from "next/cache";
@@ -47,12 +48,18 @@ export async function POST(req: NextRequest) {
       alcoholPolicy,
     } = parsed.data;
 
+    const resolvedLocation = address
+      ? await resolveAmapLocation(address, city)
+      : null;
+
     const eventData = {
       title,
       description: description ?? null,
       type,
       city,
       address: address ?? null,
+      latitude: resolvedLocation?.latitude ?? null,
+      longitude: resolvedLocation?.longitude ?? null,
       date: new Date(date),
       maxAttendees: maxAttendees ?? 6,
       priceAmount: priceAmount ?? 0,
@@ -70,6 +77,7 @@ export async function POST(req: NextRequest) {
         dryRun: true,
         actor: authResult.actor,
         preview: eventData,
+        amapResolved: resolvedLocation,
       });
     }
 

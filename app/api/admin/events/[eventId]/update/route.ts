@@ -1,5 +1,6 @@
 import { requireAdminOrOpsKey } from "@/lib/api-helpers";
 import { logAdminAction } from "@/lib/admin-audit";
+import { resolveAmapLocation } from "@/lib/amap";
 import { db } from "@/lib/db";
 import { updateEventSchema, formatValidationErrors } from "@/lib/validation";
 import { revalidatePath } from "next/cache";
@@ -59,6 +60,25 @@ export async function PUT(
       status,
     } = result.data;
 
+    let resolvedCoords: { latitude: number; longitude: number } | null = null;
+    if (address !== undefined && address && address.trim().length > 0) {
+      let targetCity = city;
+      if (!targetCity) {
+        const existing = await db.event.findUnique({
+          where: { id: eventId },
+          select: { city: true },
+        });
+        targetCity = existing?.city;
+      }
+      const resolved = await resolveAmapLocation(address, targetCity);
+      if (resolved) {
+        resolvedCoords = {
+          latitude: resolved.latitude,
+          longitude: resolved.longitude,
+        };
+      }
+    }
+
     const event = await db.event.update({
       where: { id: eventId },
       data: {
@@ -67,6 +87,10 @@ export async function PUT(
         ...(type !== undefined && { type }),
         ...(city !== undefined && { city }),
         ...(address !== undefined && { address }),
+        ...(resolvedCoords && {
+          latitude: resolvedCoords.latitude,
+          longitude: resolvedCoords.longitude,
+        }),
         ...(date !== undefined && { date: new Date(date) }),
         ...(maxAttendees !== undefined && { maxAttendees }),
         ...(priceAmount !== undefined && { priceAmount }),

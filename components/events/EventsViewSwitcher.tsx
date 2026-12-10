@@ -65,12 +65,14 @@ export function EventsViewSwitcher({
     return events.filter((ev) => ev.city.includes(selectedCity));
   }, [events, selectedCity]);
 
+  const hasJsMapKey = Boolean(process.env.NEXT_PUBLIC_AMAP_KEY);
   const hasMappableEvents = useMemo(
     () =>
+      hasJsMapKey &&
       filteredEvents.some(
         (ev) => typeof ev.latitude === "number" && typeof ev.longitude === "number"
       ),
-    [filteredEvents]
+    [filteredEvents, hasJsMapKey]
   );
 
   const effectiveViewMode = hasMappableEvents ? viewMode : "list";

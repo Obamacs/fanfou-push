@@ -59,6 +59,44 @@ export function EventForm({ mode, initialData, matchId, matchMembers = [] }: Eve
   const [estimatedCuisine, setEstimatedCuisine] = useState(initialData?.estimatedCuisine || "香辣湘菜/川菜");
   const [alcoholPolicy, setAlcoholPolicy] = useState(initialData?.alcoholPolicy || "自由饮酒");
 
+  // 高德地图地点实时核对状态
+  const [resolvingAmap, setResolvingAmap] = useState(false);
+  const [amapPreview, setAmapPreview] = useState<{
+    name: string;
+    formattedAddress: string;
+    district: string;
+    latitude: number;
+    longitude: number;
+    navigationUrl: string;
+  } | null>(null);
+  const [amapError, setAmapError] = useState("");
+
+  const handleResolveAmap = async () => {
+    const q = address.trim();
+    if (!q) {
+      setAmapError("请先输入活动地点名称或地址");
+      return;
+    }
+    setResolvingAmap(true);
+    setAmapError("");
+    try {
+      const params = new URLSearchParams({ q });
+      if (city) params.set("city", city);
+      const res = await fetch(`/api/amap/resolve?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setAmapPreview(null);
+        setAmapError(data.error || "高德地图定位失败");
+        return;
+      }
+      setAmapPreview(data.location);
+    } catch {
+      setAmapError("网络错误，无法连接高德地图");
+    } finally {
+      setResolvingAmap(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError("");
@@ -195,20 +233,63 @@ export function EventForm({ mode, initialData, matchId, matchMembers = [] }: Eve
         </div>
       </div>
 
-      {/* Address */}
-      <div className="space-y-1.5">
-        <Label htmlFor="address" className={`${labelClass} flex items-center gap-1.5`}>
-          <MapPin className="h-3.5 w-3.5 text-[#1677FF]" />
-          详细地址
-        </Label>
+      {/* Address + AMap Resolver */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="address" className={`${labelClass} mb-0 flex items-center gap-1.5`}>
+            <MapPin className="h-3.5 w-3.5 text-[#1677FF]" />
+            活动地点名称 / 详细地址（支持高德精准解析）
+          </Label>
+          <button
+            type="button"
+            onClick={() => void handleResolveAmap()}
+            disabled={resolvingAmap || loading}
+            className="rounded-full border border-[#ff2442]/30 bg-[#fff2ef] px-3 py-1 text-xs font-medium text-[#ff2442] transition hover:bg-[#ff2442] hover:text-white disabled:opacity-50"
+          >
+            {resolvingAmap ? "高德解析中..." : "高德地图定位核对"}
+          </button>
+        </div>
         <Input
           id="address"
-          placeholder="具体位置（选填）"
+          placeholder="输入餐厅/场地名称（如：长沙市天心区碧湘楚巷：天符台）"
           value={address}
-          onChange={(e) => setAddress(e.target.value)}
+          onChange={(e) => {
+            setAddress(e.target.value);
+            setAmapError("");
+          }}
           disabled={loading}
           className={inputClass}
         />
+        {amapError && (
+          <p className="text-xs text-red-500">{amapError}</p>
+        )}
+        {amapPreview && (
+          <div className="overflow-hidden rounded-xl border border-[#e7d8d0] bg-[#fffaf8]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`/api/amap/static-map?lng=${amapPreview.longitude}&lat=${amapPreview.latitude}&zoom=16`}
+              alt={`${amapPreview.name} 高德预览`}
+              className="h-44 w-full object-cover"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
+              <div>
+                <p className="font-semibold text-[#2d2420]">
+                  高德已定位：{amapPreview.name}
+                  {amapPreview.district ? `（${amapPreview.district}）` : ""}
+                </p>
+                <p className="mt-0.5 text-[#8d746d]">{amapPreview.formattedAddress}</p>
+              </div>
+              <a
+                href={amapPreview.navigationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-[#ff2442] hover:underline"
+              >
+                高德地图查看 →
+              </a>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Date + Time */}

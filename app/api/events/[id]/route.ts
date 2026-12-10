@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { resolveAmapLocation } from "@/lib/amap";
 import { updateEventSchema, formatValidationErrors } from "@/lib/validation";
 import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
@@ -164,7 +165,16 @@ export async function PATCH(
     if (title !== undefined) updateData.title = title;
     if (type !== undefined) updateData.type = type;
     if (city !== undefined) updateData.city = city;
-    if (address !== undefined) updateData.address = address;
+    if (address !== undefined) {
+      updateData.address = address;
+      if (address && address.trim().length > 0) {
+        const resolved = await resolveAmapLocation(address, city || event.city);
+        if (resolved) {
+          updateData.latitude = resolved.latitude;
+          updateData.longitude = resolved.longitude;
+        }
+      }
+    }
     if (date !== undefined) updateData.date = new Date(date);
     if (maxAttendees !== undefined)
       updateData.maxAttendees = Math.max(2, Math.min(isAdmin ? 200 : 20, maxAttendees));

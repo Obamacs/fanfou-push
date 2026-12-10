@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { getCachedRuntimeSettings } from "@/lib/cached-queries";
+import { getCachedAmapLocation } from "@/lib/amap";
 import { calculateEventStatus } from "@/lib/event-utils";
 import { AttendButton } from "@/components/events/AttendButton";
 import { DeleteEventButton } from "@/components/events/DeleteEventButton";
@@ -139,6 +140,32 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
     Boolean(currentUser) &&
     (isCreator || isAdmin || (isConfirmedAttendee && now >= eventDate));
 
+  // 3. Resolve exact AMap venue address & coordinates ONLY when address is revealed
+  const resolvedLocation =
+    isAddressRevealed && event.address
+      ? await getCachedAmapLocation(event.address, event.city)
+      : null;
+
+  const mapLatitude = event.latitude ?? resolvedLocation?.latitude ?? null;
+  const mapLongitude = event.longitude ?? resolvedLocation?.longitude ?? null;
+
+  if (
+    resolvedLocation &&
+    (event.latitude === null || event.longitude === null)
+  ) {
+    db.event
+      .update({
+        where: { id: event.id },
+        data: {
+          latitude: resolvedLocation.latitude,
+          longitude: resolvedLocation.longitude,
+        },
+      })
+      .catch((err) =>
+        console.error(`[AMap] Failed to persist coordinates for ${event.id}:`, err)
+      );
+  }
+
   const BUDGET_REFERENCE_PRICES: Record<string, number> = {
     "经济实惠 (￥50-100/人)": 75,
     "中端品质 (￥100-200/人)": 150,
@@ -238,7 +265,11 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                 <div className="text-[15px] font-semibold text-[#2D2420]">{event.city}</div>
                 {event.address && (
                   <div className="text-[13px] text-[#B8A099] flex items-center gap-1">
-                    {isAddressRevealed ? event.address : (
+                    {isAddressRevealed ? (
+                      <span className="text-[#5d4741]">
+                        {resolvedLocation?.formattedAddress || event.address}
+                      </span>
+                    ) : (
                       <>
                         <Lock className="w-3 h-3" />
                         地点将在活动前 24 小时向已确认报名者揭晓
@@ -370,7 +401,17 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
             <h2 className="text-[19px] font-semibold text-[#2D2420] mb-3">活动地点</h2>
             <Card className="border-0 shadow-sm rounded-2xl overflow-hidden bg-white">
               {isAddressRevealed ? (
-                <AMap latitude={event.latitude} longitude={event.longitude} address={event.address} city={event.city} title={event.title} />
+                <AMap
+                  eventId={event.id}
+                  latitude={mapLatitude}
+                  longitude={mapLongitude}
+                  address={event.address}
+                  city={event.city}
+                  title={event.title}
+                  resolvedName={resolvedLocation?.name ?? null}
+                  resolvedAddress={resolvedLocation?.formattedAddress ?? null}
+                  district={resolvedLocation?.district ?? null}
+                />
               ) : (
                 <div className="h-[200px] bg-[#FFF5F3] flex flex-col items-center justify-center p-6 text-center">
                   <Lock className="w-8 h-8 text-[#B8A099] mb-3 opacity-50" />
