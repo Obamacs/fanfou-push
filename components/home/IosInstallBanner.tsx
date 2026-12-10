@@ -35,7 +35,7 @@ export function IosInstallBanner() {
   if (!visible) return null;
 
   return (
-    <div className="mx-4 mt-4 rounded-2xl border border-[#e7d8d0] bg-[#18110f] px-4 py-3 text-white shadow-[0_14px_34px_rgba(24,17,15,0.18)] md:hidden">
+    <div className="mt-4 rounded-2xl border border-black/[0.06] bg-[#1d1d1f] px-4 py-3 text-white shadow-[0_14px_34px_rgba(29,29,31,0.16)] md:hidden">
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#ff8b72]">
           <Share className="h-4 w-4" />

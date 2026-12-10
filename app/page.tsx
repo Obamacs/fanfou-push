@@ -65,15 +65,15 @@ export default async function HomePage() {
           image: "/drinks-event.jpg",
         },
         {
-          tag: "03 · OUTDOOR CAMPING",
-          title: "Weekend Glamping",
-          subtitle: "Escape the city into nature — tents, coffee & campfires ready for beginners.",
+          tag: "03 · CAMPING & HIKING",
+          title: "Camping & Mountain Hikes",
+          subtitle: "Weekend glamping, pour-over coffee, and beginner-friendly scenic trails.",
           image: "/art-event.jpg",
         },
         {
-          tag: "04 · CITY RUNNING",
-          title: "Social City Runs",
-          subtitle: "Easy-paced riverside 5K runs followed by coffee & effortless new friendships.",
+          tag: "04 · RUNNING & DRINKS",
+          title: "City Runs & Tipsy Nights",
+          subtitle: "Easy-paced riverside 5K runs or relaxed craft bar chats — zero pressure.",
           image: "/running-event.jpg",
         },
       ]
@@ -87,19 +87,19 @@ export default async function HomePage() {
         {
           tag: "02 · ENGLISH CORNER",
           title: "同城英语角",
-          subtitle: "全英/双语松弛聊，话题卡自然破冰，认识爱表达的同频伙伴。",
+          subtitle: "全英/双语松弛圆桌，用话题卡自然破冰，轻松练口语交朋友。",
           image: "/drinks-event.jpg",
         },
         {
-          tag: "03 · OUTDOOR CAMPING",
-          title: "周末轻奢露营",
-          subtitle: "逃离写字楼走进山野草坪，天幕咖啡与篝火，新手拎包就能来。",
+          tag: "03 · CAMPING & HIKING",
+          title: "轻奢露营与周末爬山",
+          subtitle: "逃离写字楼走进山野与林间步道，天幕咖啡与轻徒步，新手友好。",
           image: "/art-event.jpg",
         },
         {
-          tag: "04 · CITY RUNNING",
-          title: "城市轻跑社交局",
-          subtitle: "江边与公园轻松配速 5K，用多巴胺和跑后咖啡认识新朋友。",
+          tag: "04 · RUNNING & DRINKS",
+          title: "城市轻跑与微醺小酌",
+          subtitle: "沿江轻松配速 5K 社交跑，或精选清吧松弛小酌、绝不劝酒。",
           image: "/running-event.jpg",
         },
       ];
@@ -196,13 +196,13 @@ export default async function HomePage() {
     ? [
         { value: `${stats.coveredCitiesCount} Cities`, label: "Growing Urban Network" },
         { value: "6 Seats", label: "Golden Table Ratio" },
-        { value: "4 Formats", label: "Dinner · English · Camp · Run" },
+        { value: "6 Scenes", label: "Dinner · English · Camp · Hike · Run · Drinks" },
         { value: `${stats.interestTagsCount}+`, label: "Shared Interest Tags" },
       ]
     : [
         { value: `${stats.coveredCitiesCount} 城`, label: "核心城市网络覆盖" },
         { value: "6 人 / 桌", label: "黄金比例深度对话" },
-        { value: "多元场景", label: "盲盒晚餐 · 英语角 · 露营跑步" },
+        { value: "多元场景", label: "晚餐 · 英语角 · 露营爬山 · 跑步小酌" },
         { value: `${stats.interestTagsCount}+`, label: "同频兴趣标签匹配" },
       ];
 
@@ -283,115 +283,121 @@ export default async function HomePage() {
       </header>
 
       <main>
-        {/* ================= MOBILE / IPHONE APP HERO (< md) ================= */}
-        <section className="px-4 pt-4 pb-6 md:hidden">
-          <div className="relative flex min-h-[66dvh] max-h-[600px] flex-col justify-between overflow-hidden rounded-[28px] border border-[#e6d6cd] bg-[#18110f] shadow-[0_24px_64px_rgba(24,17,15,0.22)]">
-            <Image
-              src={heroSrc}
-              alt={isEn ? "Fanfou Thursday blind dinner table" : "饭否周四盲盒晚餐餐桌氛围"}
-              fill
-              preload
-              sizes="100vw"
-              className="object-cover"
-            />
-            <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(18,11,9,0.34)_0%,rgba(18,11,9,0.18)_38%,rgba(18,11,9,0.88)_100%)]" />
+        {/* ================= MOBILE / IPHONE APPLE-STYLE EDITORIAL HERO (< md) ================= */}
+        <section className="px-5 pt-9 pb-8 md:hidden">
+          {/* Calm, spacious Apple-grade typography block — zero clutter, generous breathing room */}
+          <div className="mx-auto max-w-[340px] text-center">
+            <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[#8a7a74]">
+              {isEn
+                ? "Dinner · English · Outdoors · Drinks"
+                : "周四盲盒晚餐 · 英语角 · 户外与微醺"}
+            </p>
+            <h1 className="font-editorial mt-3 text-[34px] font-semibold leading-[1.15] tracking-[-0.025em] text-[#1d1d1f]">
+              {isEn ? (
+                <>
+                  Turn strangers into friends,
+                  <span className="mt-0.5 block text-[#ff2442]">
+                    around one table.
+                  </span>
+                </>
+              ) : (
+                <>
+                  把有趣的人，
+                  <span className="mt-0.5 block text-[#ff2442]">
+                    放进同一张餐桌。
+                  </span>
+                </>
+              )}
+            </h1>
+            <p className="mx-auto mt-3.5 max-w-[296px] text-[14px] leading-[1.68] text-[#6e6663]">
+              {isEn
+                ? "No bios, no swiping. Join 6-seat blind dinners, English Corners, camping, hikes, runs & drinks."
+                : "无需简介与左滑。从 6 人盲盒晚餐出发，解锁英语角、露营、爬山、跑步与微醺小酌。"}
+            </p>
 
-            <div className="relative z-10 flex items-center justify-between p-4">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/35 px-3 py-1.5 text-[11px] font-medium tracking-wider text-white backdrop-blur-md">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#ff2442]" />
-                {isEn ? "Thursday · 6-Seat Club" : "周四晚 · 6 人盲盒晚餐"}
-              </span>
-              <span className="rounded-full bg-[#ff2442] px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm">
-                {stats.upcomingEventsCount > 0
+            {/* Minimal Apple CTA pair: sleek pill + subtle chevron text link */}
+            <div className="mt-6 flex items-center justify-center gap-5">
+              <Link
+                href={isLoggedIn ? "/events" : "/register"}
+                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[#1d1d1f] px-6 text-[14px] font-medium text-white shadow-[0_10px_26px_rgba(29,29,31,0.16)] transition active:scale-95"
+              >
+                {isLoggedIn
                   ? isEn
-                    ? `${stats.upcomingEventsCount} Open`
-                    : `${stats.upcomingEventsCount} 场开放中`
+                    ? "Book a Seat"
+                    : "预订本周席位"
                   : isEn
-                    ? "Open"
-                    : "开放预约"}
-              </span>
+                    ? "Join Free"
+                    : "手机号加入"}
+              </Link>
+              <Link
+                href="/events"
+                className="inline-flex items-center gap-1 text-[14px] font-medium text-[#ff2442] transition active:opacity-70"
+              >
+                {isEn ? "Explore Events" : "浏览活动"}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          {/* Pure, unobstructed Apple gallery frame — ZERO text covering the photo */}
+          <div className="mt-8 overflow-hidden rounded-[26px] bg-white shadow-[0_20px_54px_rgba(29,29,31,0.10)] ring-1 ring-black/[0.06]">
+            <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#18110f]">
+              <Image
+                src={heroSrc}
+                alt={isEn ? "Fanfou Thursday blind dinner table" : "饭否周四盲盒晚餐餐桌氛围"}
+                fill
+                preload
+                sizes="100vw"
+                className="object-cover"
+              />
             </div>
 
-            <div className="relative z-10 p-5 text-white">
-              <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[#e7cfc5]">
-                Dinner · English Corner · Outdoors
-              </p>
-              <h1 className="font-editorial mt-2 text-[30px] font-semibold leading-[1.18] tracking-tight text-white">
-                {isEn ? (
-                  <>
-                    Turn strangers into friends,
-                    <span className="block text-[#ff8b72]">
-                      around one warm table.
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    把城市里有趣的人，
-                    <span className="block text-[#ff8b72]">
-                      放在同一张温暖餐桌旁。
-                    </span>
-                  </>
-                )}
-              </h1>
-              <p className="mt-3 text-[13px] leading-6 text-white/82">
-                {isEn
-                  ? "No bios or swiping. Join curated Thursday blind dinners, English Corners, and weekend camping & city runs."
-                  : "无需简介与左滑，开餐前 24 小时解锁神秘餐厅。下班后赴一场 6 人好饭，或加入英语角与户外局。"}
-              </p>
-
-              {featuredEvent && (
-                <Link
-                  href={`/events/${featuredEvent.id}`}
-                  className="mt-4 flex items-center justify-between rounded-2xl border border-white/18 bg-white/12 px-3.5 py-2.5 text-xs text-white backdrop-blur-xl active:scale-[0.98] transition-transform"
-                >
-                  <div className="min-w-0 pr-2">
-                    <p className="truncate font-semibold text-white">
+            {/* Quiet frosted-white editorial caption bar tucked cleanly BELOW the image */}
+            {featuredEvent ? (
+              <Link
+                href={`/events/${featuredEvent.id}`}
+                className="flex items-center justify-between gap-3 border-t border-black/[0.05] bg-white px-4 py-3.5 transition active:bg-[#fbf7f4]"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#ff2442]" />
+                    <p className="truncate text-[13px] font-semibold tracking-tight text-[#1d1d1f]">
                       {isEn
                         ? featuredEvent.titleEn || featuredEvent.title
                         : featuredEvent.title}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-white/75">
-                      {formatEventDateLabel(featuredEvent.date, locale)} ·{" "}
-                      {isEn
-                        ? `${featuredEvent.seatsRemaining} seats left`
-                        : `余 ${featuredEvent.seatsRemaining} 席`}
-                    </p>
                   </div>
-                  <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[#18110f]">
-                    {isEn ? "View" : "查看"}
+                  <p className="mt-0.5 pl-3 text-[11px] text-[#7a6f6b]">
+                    {formatEventDateLabel(featuredEvent.date, locale)} ·{" "}
+                    {isEn
+                      ? `${featuredEvent.seatsRemaining} seats left`
+                      : `余 ${featuredEvent.seatsRemaining} 席`}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-[#f5f0ec] px-3 py-1 text-[11px] font-semibold text-[#1d1d1f]">
+                  {isEn ? "View" : "查看"}
+                </span>
+              </Link>
+            ) : (
+              <div className="flex items-center justify-between gap-3 border-t border-black/[0.05] bg-white px-4 py-3">
+                <div className="flex items-center gap-2 text-[12px] text-[#5c524f]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#ff2442]" />
+                  <span>
+                    {isEn
+                      ? "6 seats per table · Venue unlocks 24h prior"
+                      : "6 人一桌 · 开餐前 24 小时解锁神秘餐厅"}
                   </span>
-                </Link>
-              )}
-
-              <div className="mt-4 grid grid-cols-2 gap-2.5">
-                <Link
-                  href={isLoggedIn ? "/events" : "/register"}
-                  className="flex h-12 items-center justify-center gap-1.5 rounded-full bg-[#ff2442] text-sm font-semibold text-white shadow-[0_12px_28px_rgba(255,36,66,0.34)] transition active:scale-95"
-                >
-                  {isLoggedIn
-                    ? isEn
-                      ? "Book a Seat"
-                      : "立即预订席位"
-                    : isEn
-                      ? "Join Free"
-                      : "手机号加入"}
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-                <Link
-                  href="/events"
-                  className="flex h-12 items-center justify-center rounded-full border border-white/25 bg-white/12 text-sm font-medium text-white backdrop-blur-md transition active:scale-95"
-                >
-                  {isEn ? "Explore Events" : "查看近期活动"}
-                </Link>
+                </div>
+                <span className="shrink-0 text-[11px] font-semibold text-[#ff2442]">
+                  {isEn ? "Open" : "预约中"}
+                </span>
               </div>
-            </div>
+            )}
           </div>
 
           <IosInstallBanner />
 
-          <div className="mt-1">
-            <HeroQuickAsk />
-          </div>
+          <HeroQuickAsk />
         </section>
 
         {/* ================= DESKTOP WEB HERO (md:+) ================= */}
@@ -609,7 +615,7 @@ export default async function HomePage() {
                       key={ev.id}
                       className="group flex w-[86vw] max-w-[360px] shrink-0 snap-center flex-col overflow-hidden rounded-[22px] border border-[#ece0d9] bg-[#fbf7f4] transition duration-300 md:w-auto md:max-w-none md:hover:-translate-y-1 md:hover:shadow-[0_22px_50px_rgba(38,24,20,0.09)]"
                     >
-                      <div className="relative h-52 w-full overflow-hidden bg-[#18110f]">
+                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#18110f]">
                         <Image
                           src={ev.imageUrl || "/dinner-event.jpg"}
                           alt={isEn ? ev.titleEn || ev.title : ev.title}
@@ -617,34 +623,30 @@ export default async function HomePage() {
                           sizes="(max-width: 768px) 86vw, 33vw"
                           className="object-cover transition duration-500 group-hover:scale-105"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/15" />
-                        <div className="absolute left-4 top-4 flex items-center gap-2">
-                          <span className="rounded-full bg-white/92 px-3 py-1 text-xs font-semibold text-[#1f1715]">
-                            {localizeCity(ev.city, locale)}
-                          </span>
-                          <span className="rounded-full bg-black/50 px-2.5 py-1 text-xs text-white backdrop-blur-md">
-                            {localizeEventType(ev.type, locale)}
-                          </span>
-                        </div>
-                        <div className="absolute bottom-3.5 left-4 right-4 flex items-center justify-between text-xs text-white/92">
-                          <span className="inline-flex items-center gap-1.5">
-                            <CalendarDays className="h-3.5 w-3.5" />
-                            {formatEventDateLabel(ev.date, locale)}
-                          </span>
-                          <span className="font-semibold">
-                            {ev.priceAmount > 0
-                              ? isEn
-                                ? `¥${ev.priceAmount} Deposit · AA`
-                                : `押金 ¥${ev.priceAmount} · 餐费AA`
-                              : isEn
-                                ? "No Deposit · AA"
-                                : "免押金 · 餐费AA"}
+                        <div className="absolute left-3.5 top-3.5">
+                          <span className="rounded-full bg-white/92 px-3 py-1 text-[11px] font-semibold text-[#1d1d1f] shadow-xs backdrop-blur-md">
+                            {localizeCity(ev.city, locale)} · {localizeEventType(ev.type, locale)}
                           </span>
                         </div>
                       </div>
 
                       <div className="flex flex-1 flex-col p-5 md:p-6">
-                        <h3 className="font-editorial text-xl font-semibold text-[#1f1715]">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[#8a756e]">
+                          <span className="inline-flex items-center gap-1">
+                            <CalendarDays className="h-3.5 w-3.5 text-[#ff2442]" />
+                            {formatEventDateLabel(ev.date, locale)}
+                          </span>
+                          <span className="font-semibold text-[#1d1d1f]">
+                            {ev.priceAmount > 0
+                              ? isEn
+                                ? `¥${ev.priceAmount} Deposit · AA`
+                                : `押金 ¥${ev.priceAmount} · AA`
+                              : isEn
+                                ? "No Deposit · AA"
+                                : "免押金 · AA"}
+                          </span>
+                        </div>
+                        <h3 className="font-editorial mt-2 text-xl font-semibold text-[#1f1715]">
                           {isEn ? ev.titleEn || ev.title : ev.title}
                         </h3>
                         {(isEn ? ev.descriptionEn || ev.description : ev.description) && (
@@ -739,7 +741,7 @@ export default async function HomePage() {
                         key={ev.id}
                         className="w-[82vw] max-w-[330px] shrink-0 snap-center overflow-hidden rounded-2xl border border-[#ece0d9] bg-[#fbf7f4] md:w-auto md:max-w-none"
                       >
-                        <div className="relative h-44 w-full bg-[#18110f]">
+                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#18110f]">
                           <Image
                             src={ev.imageUrl || "/dinner-event.jpg"}
                             alt={isEn ? ev.titleEn || ev.title : ev.title}
@@ -747,12 +749,8 @@ export default async function HomePage() {
                             sizes="(max-width: 768px) 82vw, 33vw"
                             className="object-cover"
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-                          <span className="absolute left-3.5 top-3.5 rounded-full bg-white/90 px-2.5 py-1 text-xs font-semibold text-[#1f1715]">
+                          <span className="absolute left-3.5 top-3.5 rounded-full bg-white/92 px-2.5 py-1 text-[11px] font-semibold text-[#1d1d1f] backdrop-blur-md">
                             {localizeCity(ev.city, locale)} · {isEn ? "Past" : "往期回顾"}
-                          </span>
-                          <span className="absolute bottom-3 left-3.5 text-xs text-white/90">
-                            {isEn ? `${ev.attendanceCount} attended` : `${ev.attendanceCount} 人赴约`}
                           </span>
                         </div>
                         <div className="p-5">
@@ -767,7 +765,9 @@ export default async function HomePage() {
                               : ev.description || "6 位同城伙伴围坐一桌，在轻松氛围里认识了新朋友。"}
                           </p>
                           <div className="mt-3 flex items-center justify-between text-[11px] text-[#9a837b]">
-                            <span>{ev.dateLabel}</span>
+                            <span>
+                              {ev.dateLabel} · {isEn ? `${ev.attendanceCount} joined` : `${ev.attendanceCount} 人赴约`}
+                            </span>
                             <span>
                               {ev.estimatedCuisine
                                 ? localizeDiningTag(ev.estimatedCuisine, locale)
@@ -794,14 +794,14 @@ export default async function HomePage() {
                 </p>
                 <h2 className="font-editorial mt-2.5 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
                   {isEn
-                    ? "From Thursday dinners to English Corners, camping & city runs."
-                    : "从一顿周四晚餐开始，延伸出英语角与户外露营跑步。"}
+                    ? "From Thursday dinners to English Corners, camping, hikes & drinks."
+                    : "从一顿周四晚餐出发，解锁英语角、露营、爬山、跑步与小酌。"}
                 </h2>
               </div>
               <p className="max-w-sm text-sm leading-7 text-[#bfa9a0]">
                 {isEn
-                  ? "Every format is designed for low-pressure, authentic connection — whether over local cuisine, bilingual conversation, or weekend trails."
-                  : "我们筛选真正有氛围的小馆、双语咖啡馆与户外营地，让每一次线下见面都值得专程前往。"}
+                  ? "Every format is designed for low-pressure, authentic connection — whether over local cuisine, bilingual conversation, weekend trails, or relaxed drinks."
+                  : "我们精选有格调的小馆、双语咖啡馆、山野步道与氛围清吧，让每一次线下见面都松弛自在。"}
               </p>
             </div>
 
@@ -809,24 +809,25 @@ export default async function HomePage() {
               {atmosphereCards.map((card) => (
                 <div
                   key={card.tag}
-                  className="group relative aspect-[3/4] w-[74vw] max-w-[290px] shrink-0 snap-center overflow-hidden rounded-[22px] border border-white/10 bg-[#241a17] md:w-auto md:max-w-none"
+                  className="group flex w-[78vw] max-w-[300px] shrink-0 snap-center flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#221917] md:w-auto md:max-w-none"
                 >
-                  <Image
-                    src={card.image}
-                    alt={card.title}
-                    fill
-                    sizes="(max-width: 768px) 74vw, (max-width: 1024px) 50vw, 25vw"
-                    className="object-cover transition duration-700 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(18,12,10,0.08)_0%,rgba(18,12,10,0.22)_45%,rgba(16,10,8,0.88)_100%)]" />
-                  <div className="absolute inset-x-5 bottom-5">
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#18110f]">
+                    <Image
+                      src={card.image}
+                      alt={card.title}
+                      fill
+                      sizes="(max-width: 768px) 78vw, (max-width: 1024px) 50vw, 25vw"
+                      className="object-cover transition duration-700 group-hover:scale-105"
+                    />
+                  </div>
+                  <div className="flex flex-1 flex-col p-5">
                     <p className="text-[10px] font-semibold tracking-[0.2em] text-[#ff8b72]">
                       {card.tag}
                     </p>
-                    <h3 className="font-editorial mt-1.5 text-xl font-semibold text-white">
+                    <h3 className="font-editorial mt-1.5 text-lg font-semibold text-white">
                       {card.title}
                     </h3>
-                    <p className="mt-2 text-xs leading-5 text-white/78">
+                    <p className="mt-1.5 text-xs leading-5 text-white/72">
                       {card.subtitle}
                     </p>
                   </div>
@@ -841,17 +842,17 @@ export default async function HomePage() {
           <div className="grid items-start gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-16">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#ff2442]">
-                Cities &amp; Table Host AI · {persona.name}
+                Cities &amp; Community Host AI · {persona.name}
               </p>
               <h2 className="font-editorial mt-2.5 text-2xl font-semibold tracking-tight text-[#1f1715] sm:text-4xl">
                 {isEn
                   ? `Questions about Fanfou? Ask ${persona.name}, our AI Host.`
-                  : `有任何关于饭否的疑问，直接问餐桌主理 AI「${persona.name}」。`}
+                  : `有任何关于饭否的疑问，直接问社群主理 AI「${persona.name}」。`}
               </h2>
               <p className="mt-3 text-sm leading-7 text-[#755f58]">
                 {isEn
-                  ? `${persona.name} is powered by DeepSeek V4.1 Flash with live site data — ask in English or Chinese about events, transparent 3-part pricing, deposits, or solo safety.`
-                  : `${persona.name}接入 DeepSeek V4.1 Flash，实时同步站内餐桌排期、报名步骤、费用押金与 AA 规则、英语角与户外活动及女生独自赴约安全保障。`}
+                  ? `${persona.name} is powered by DeepSeek V4.1 Flash with live site data — ask in English or Chinese about blind dinners, English Corners, camping, hiking, running, drinks, pricing, or solo safety.`
+                  : `${persona.name}接入 DeepSeek V4.1 Flash，实时同步站内排期与规则——无论是盲盒晚餐、英语角、露营、爬山、跑步、微醺小酌，还是报名费用押金与女生安全保障，都能即时解答。`}
               </p>
 
               {/* Cities */}
