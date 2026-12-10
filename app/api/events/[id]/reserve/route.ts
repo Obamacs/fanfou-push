@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/api-helpers";
 import { getCachedRuntimeSettings } from "@/lib/cached-queries";
+import { computeBasePlatformFee } from "@/lib/payment-utils";
+import { sendOpsNotification } from "@/lib/alert";
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 
@@ -96,6 +98,8 @@ export async function POST(
       db.user.findUnique({
         where: { id: userId },
         select: {
+          name: true,
+          email: true,
           role: true,
           phone: true,
           isPro: true,
@@ -141,16 +145,29 @@ export async function POST(
     const currentRefundAccount = refundAccount || user?.refundAccount;
     const currentRefundRealName = refundRealName || user?.refundRealName;
 
-    if (event.priceAmount > 0) {
+    const isPro =
+      user?.role === "ADMIN" ||
+      (Boolean(user?.isPro) && (!user?.proExpireAt || user.proExpireAt > now)) ||
+      user?.subscriptionStatus === "ACTIVE";
+
+    const defaultPlatformFee = computeBasePlatformFee(
+      event.estimatedSpend,
+      runtimeSettings.serviceFeeRate
+    );
+
+    if (event.priceAmount > 0 || defaultPlatformFee > 0) {
       if (!currentPhone || !/^1[3-9]\d{9}$/.test(currentPhone)) {
         return NextResponse.json(
           { error: "请填写有效的 11 位联系手机号，方便活动成桌提醒与现场联络。" },
           { status: 400 }
         );
       }
+    }
+
+    if (event.priceAmount > 0) {
       if (!currentRefundMethod || !currentRefundAccount || !currentRefundRealName) {
         return NextResponse.json(
-          { error: "为保障您的履约保证金可原路退回，请提供完整的退款微信/支付宝账户及姓名。" },
+          { error: "为保障您的履约保证金可退回，请提供完整的退款微信/支付宝账户及实名姓名。" },
           { status: 400 }
         );
       }
@@ -161,21 +178,6 @@ export async function POST(
         );
       }
     }
-
-    const isPro =
-      user?.role === "ADMIN" ||
-      (Boolean(user?.isPro) && (!user?.proExpireAt || user.proExpireAt > now)) ||
-      user?.subscriptionStatus === "ACTIVE";
-
-    const BUDGET_REFERENCE_PRICES: Record<string, number> = {
-      "经济实惠 (￥50-100/人)": 75,
-      "中端品质 (￥100-200/人)": 150,
-      "轻奢小资 (￥200-350/人)": 275,
-      "高端奢华 (￥350+/人)": 400,
-    };
-    const refSpend = event.estimatedSpend || "中端品质 (￥100-200/人)";
-    const refPrice = BUDGET_REFERENCE_PRICES[refSpend] || 150;
-    const defaultPlatformFee = Math.round(refPrice * (runtimeSettings.serviceFeeRate / 100));
 
     const orderCode = await generateUniqueOrderCode();
 
@@ -325,8 +327,9 @@ export async function POST(
 
       const depositFee = event.priceAmount;
       const totalAmount = platformFee + depositFee;
+      const isZeroPay = totalAmount <= 0;
 
-      // 5. Create the reservation order
+      // 5. Create the reservation order (auto-confirm if ¥0 after coupon/Pro)
       const newOrder = await tx.reservationOrder.create({
         data: {
           userId,
@@ -336,7 +339,7 @@ export async function POST(
           platformFee,
           depositFee,
           couponCode: appliedCouponCode,
-          status: "PENDING",
+          status: isZeroPay ? "CONFIRMED" : "PENDING",
         },
       });
 
@@ -348,10 +351,10 @@ export async function POST(
         create: {
           eventId,
           userId,
-          status: "PENDING",
+          status: isZeroPay ? "CONFIRMED" : "PENDING",
         },
         update: {
-          status: "PENDING",
+          status: isZeroPay ? "CONFIRMED" : "PENDING",
         },
       });
 
@@ -361,8 +364,32 @@ export async function POST(
     revalidatePath(`/events/${eventId}`);
     revalidatePath("/events");
 
+    // Fire-and-forget Feishu ops notification so operator knows immediately when an order is created
+    const maskedPhone =
+      currentPhone && currentPhone.length === 11
+        ? `${currentPhone.slice(0, 3)}****${currentPhone.slice(7)}`
+        : currentPhone || user?.email || "未留联系方式";
+    void sendOpsNotification(
+      order.status === "CONFIRMED"
+        ? `新报名已自动确认 · ${order.orderCode}（¥0）`
+        : `新待收款订单 · ${order.orderCode}（¥${order.amount}）`,
+      [
+        `• 活动：[${event.city}] ${event.title}`,
+        `• 用户：${user?.name || "新用户"}（${maskedPhone}）`,
+        `• 明细：报名服务费 ¥${order.platformFee} + 出席押金 ¥${order.depositFee} = 合计 ¥${order.amount}`,
+        order.couponCode ? `• 抵扣码：${order.couponCode}` : null,
+        `• 状态：${order.status === "CONFIRMED" ? "已抵扣至 ¥0 自动锁座" : "待用户扫码转账 & 管理员核对"}`,
+        `• 后台核对：https://meal-meet.com/admin/orders`,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    );
+
     return NextResponse.json({
-      message: "预订订单创建成功",
+      message:
+        order.status === "CONFIRMED"
+          ? "已使用优惠全额抵扣，报名成功并锁定席位！"
+          : "预订订单创建成功，请扫码完成转账并备注订单码",
       order,
       attendance,
     });

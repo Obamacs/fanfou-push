@@ -3,6 +3,10 @@ import { getCurrentUser } from "@/lib/get-current-user";
 import { getCachedRuntimeSettings } from "@/lib/cached-queries";
 import { getCachedAmapLocation } from "@/lib/amap";
 import {
+  computeBasePlatformFee,
+  getQrReadinessStatus,
+} from "@/lib/payment-utils";
+import {
   getActivityDetailSection,
   getAddressRevealHours,
   parseActivityMeta,
@@ -200,15 +204,14 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
       );
   }
 
-  const BUDGET_REFERENCE_PRICES: Record<string, number> = {
-    "经济实惠 (￥50-100/人)": 75,
-    "中端品质 (￥100-200/人)": 150,
-    "轻奢小资 (￥200-350/人)": 275,
-    "高端奢华 (￥350+/人)": 400,
-  };
-  const refSpend = event.estimatedSpend || "中端品质 (￥100-200/人)";
-  const refPrice = BUDGET_REFERENCE_PRICES[refSpend] || 150;
-  const basePlatformFee = Math.round(refPrice * (serviceFeeRate / 100));
+  const basePlatformFee = computeBasePlatformFee(
+    event.estimatedSpend,
+    serviceFeeRate
+  );
+  const qrStatus = getQrReadinessStatus({
+    wechatQRCodeUrl: runtimeSettings.wechatQRCodeUrl,
+    alipayQRCodeUrl: runtimeSettings.alipayQRCodeUrl,
+  });
 
   const displayStatusLabel = isEn
     ? displayStatus === "UPCOMING"
@@ -621,6 +624,74 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
             </div>
           </div>
         </Card>
+
+        {/* Payment & Registration Summary Panel (Always visible so fees & payment channels are clear upfront) */}
+        {!isPastEvent && !isCancelled && (
+          <Card className="mb-6 rounded-2xl border border-[#f0dfd7] bg-white p-5 shadow-xs">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-[#2D2420]">
+                    {isEn ? "Payment & Booking Summary" : "报名费用与收款方式"}
+                  </span>
+                  <span className="rounded-full bg-[#07C160]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#07C160]">
+                    {isEn ? "WeChat Pay" : "微信扫码"}
+                  </span>
+                  <span className="rounded-full bg-[#1677FF]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#1677FF]">
+                    {isEn ? "Alipay" : "支付宝扫码"}
+                  </span>
+                </div>
+                <p className="text-xs leading-6 text-[#755f58]">
+                  {isEn
+                    ? `1) Booking Service Fee: ¥${basePlatformFee} (waived to ¥0 w/ welcome coupon or invite)  ·  2) Refundable Deposit: ¥${event.priceAmount} (100% refunded within 24–48h after attending)  ·  3) On-site AA bill split (not included).`
+                    : `① 报名服务费 ￥${basePlatformFee}（新人券 / 好友邀请码 / Pro 会员可抵扣为 ￥0） · ② 出席押金 ￥${event.priceAmount}（按时赴约后 24–48 小时全额退还） · ③ 餐费不含在内，到店现场 AA。`}
+                </p>
+              </div>
+              <Link
+                href="/pricing"
+                className="shrink-0 text-xs font-medium text-[#ff2442] hover:underline"
+              >
+                {isEn ? "Full pricing rules →" : "查看完整收费说明 →"}
+              </Link>
+            </div>
+
+            {(isAdmin || isCreator) && (
+              <div
+                className={`mt-4 flex flex-col gap-2 rounded-xl border p-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                  qrStatus.anyReady
+                    ? "border-emerald-200 bg-emerald-50/70 text-emerald-900"
+                    : "border-amber-300 bg-amber-50 text-amber-900"
+                }`}
+              >
+                <div>
+                  {qrStatus.anyReady ? (
+                    <span>
+                      ✅ 收款码状态正常（微信：{qrStatus.wechatReady ? "已就绪" : "未就绪"} · 支付宝：{qrStatus.alipayReady ? "已就绪" : "未就绪"}）。普通用户点击下方报名即可扫码付款。
+                    </span>
+                  ) : (
+                    <span>
+                      ⚠️ <strong>当前后台收款码尚未上传真实图片</strong>（检测到占位测试图或为空），普通用户无法扫码付款！请先上传真实微信/支付宝收款码。
+                    </span>
+                  )}
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <Link
+                    href="/admin/settings"
+                    className="rounded-full bg-[#1f1715] px-3 py-1 font-semibold text-white hover:bg-[#332622]"
+                  >
+                    去配置收款码
+                  </Link>
+                  <Link
+                    href="/admin/orders"
+                    className="rounded-full border border-[#d9c8c0] bg-white px-3 py-1 font-medium text-[#2d2420] hover:bg-[#fbf7f4]"
+                  >
+                    财务对账
+                  </Link>
+                </div>
+              </div>
+            )}
+          </Card>
+        )}
 
         {/* Actions */}
         <div className="flex flex-col gap-3 sm:flex-row">

@@ -1,15 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
+import { getQrReadinessStatus } from "@/lib/payment-utils";
 import {
+  AlertTriangle,
   Check,
   X,
   Search,
   CreditCard,
+  QrCode,
   RefreshCw,
   User,
   Calendar,
@@ -68,6 +72,20 @@ export default function AdminOrdersPage() {
   const [selectedRefundOrder, setSelectedRefundOrder] = useState<Order | null>(null);
   const [isRefundDialogOpen, setIsRefundDialogOpen] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
+  const [qrReady, setQrReady] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((res) => res.json())
+      .then((data) => {
+        const st = getQrReadinessStatus({
+          wechatQRCodeUrl: data?.wechatQRCodeUrl,
+          alipayQRCodeUrl: data?.alipayQRCodeUrl,
+        });
+        setQrReady(st.anyReady);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -295,16 +313,49 @@ export default function AdminOrdersPage() {
               : "手动审核微信或支付宝扫码转账，核对对账码（MMXXXX）后一键激活用户晚餐报名名额。"}
           </p>
         </div>
-        <Button
-          onClick={handleRefreshOrders}
-          variant="outline"
-          size="sm"
-          className="border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-white self-start sm:self-auto rounded-full px-5 py-2 shadow-xs transition-all"
-        >
-          <RefreshCw className="w-3.5 h-3.5 mr-2 animate-spin-slow" />
-          刷新列表
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <Link
+            href="/admin/settings"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#FF2442] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#e11c38]"
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            配置收款码
+          </Link>
+          <Button
+            onClick={handleRefreshOrders}
+            variant="outline"
+            size="sm"
+            className="border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-white rounded-full px-5 py-2 shadow-xs transition-all"
+          >
+            <RefreshCw className="w-3.5 h-3.5 mr-2 animate-spin-slow" />
+            刷新列表
+          </Button>
+        </div>
       </div>
+
+      {qrReady === false && (
+        <Card className="border-amber-500/35 bg-amber-500/10 p-4 rounded-2xl">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5 text-xs leading-6 text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <div>
+                <p className="font-semibold text-amber-100">
+                  当前未配置可扫描的真实收款码（检测到为占位图或为空）
+                </p>
+                <p className="opacity-90">
+                  请点击右侧按钮上传您的真实微信/支付宝收款码，用户报名时才能正常扫码支付报名费与押金。
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/admin/settings"
+              className="shrink-0 rounded-full bg-amber-400 px-4 py-1.5 text-xs font-bold text-[#18110f] transition hover:bg-amber-300"
+            >
+              立即上传收款码 →
+            </Link>
+          </div>
+        </Card>
+      )}
 
       {/* Filters & Search */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center">

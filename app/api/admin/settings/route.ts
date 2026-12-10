@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { revalidateTag } from "next/cache";
-import { requireAdmin } from "@/lib/api-helpers";
+import { revalidatePath, revalidateTag } from "next/cache";
+import { requireAdminOrOpsKey } from "@/lib/api-helpers";
 import { db } from "@/lib/db";
 import { logAdminAction } from "@/lib/admin-audit";
 
@@ -52,15 +52,15 @@ async function getSettings(): Promise<Settings> {
   return { ...DEFAULT_SETTINGS };
 }
 
-export async function GET() {
-  const auth = await requireAdmin();
+export async function GET(req: NextRequest) {
+  const auth = await requireAdminOrOpsKey(req);
   if (auth.error) return auth.error;
   const settings = await getSettings();
   return NextResponse.json({ settings });
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAdmin();
+  const auth = await requireAdminOrOpsKey(req);
   if (auth.error) return auth.error;
 
   try {
@@ -84,15 +84,15 @@ export async function POST(req: NextRequest) {
 
     if (body.wechatQRCodeUrl !== undefined) {
       const url = String(body.wechatQRCodeUrl || "").trim();
-      if (url && !/^https?:\/\//.test(url)) {
-        return NextResponse.json({ error: "微信二维码必须是有效的 HTTP 或 HTTPS 链接" }, { status: 400 });
+      if (url && !/^https?:\/\//.test(url) && !url.startsWith("/")) {
+        return NextResponse.json({ error: "微信二维码必须是有效的 HTTP/HTTPS 链接或站内路径" }, { status: 400 });
       }
       next.wechatQRCodeUrl = url;
     }
     if (body.alipayQRCodeUrl !== undefined) {
       const url = String(body.alipayQRCodeUrl || "").trim();
-      if (url && !/^https?:\/\//.test(url)) {
-        return NextResponse.json({ error: "支付宝二维码必须是有效的 HTTP 或 HTTPS 链接" }, { status: 400 });
+      if (url && !/^https?:\/\//.test(url) && !url.startsWith("/")) {
+        return NextResponse.json({ error: "支付宝二维码必须是有效的 HTTP/HTTPS 链接或站内路径" }, { status: 400 });
       }
       next.alipayQRCodeUrl = url;
     }
@@ -106,6 +106,8 @@ export async function POST(req: NextRequest) {
     });
 
     revalidateTag("runtime-settings", { expire: 0 });
+    revalidatePath("/events");
+    revalidatePath("/pricing");
 
     await logAdminAction({
       adminId: auth.userId,

@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { useState, useEffect, useCallback } from "react";
 import {
@@ -11,9 +10,25 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Check, Copy, QrCode, ClipboardList, Wallet, Sparkles, Smartphone } from "lucide-react";
+import {
+  AlertTriangle,
+  BellRing,
+  Check,
+  Copy,
+  Download,
+  QrCode,
+  ClipboardList,
+  Wallet,
+  Sparkles,
+  Smartphone,
+} from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { useRouter } from "next/navigation";
+import {
+  computeBasePlatformFee,
+  isLikelyPlaceholderQrUrl,
+} from "@/lib/payment-utils";
+import { useLocale } from "@/components/i18n/LocaleProvider";
 
 type AttendanceStatus = "CONFIRMED" | "PENDING" | "WAITLISTED" | null;
 
@@ -51,56 +66,79 @@ interface AttendButtonProps {
   initialUserBilling?: UserBillingInfo;
 }
 
-function QRCodeRenderer({ type, customUrl }: { type: "wechat" | "alipay"; customUrl?: string }) {
+function QRCodeRenderer({
+  type,
+  customUrl,
+  amount,
+  orderCode,
+  isEn,
+}: {
+  type: "wechat" | "alipay";
+  customUrl?: string;
+  amount: number;
+  orderCode?: string | null;
+  isEn: boolean;
+}) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const isWeChat = type === "wechat";
-  const color = isWeChat ? "#07C160" : "#1677FF";
+  const channelLabel = isWeChat
+    ? isEn
+      ? "WeChat Pay"
+      : "微信支付"
+    : isEn
+      ? "Alipay"
+      : "支付宝";
 
-  const showCustomImage = Boolean(customUrl && failedUrl !== customUrl);
+  const isPlaceholder = isLikelyPlaceholderQrUrl(customUrl);
+  const showRealImage = Boolean(
+    customUrl && !isPlaceholder && failedUrl !== customUrl
+  );
 
   return (
-    <div className="relative flex flex-col items-center p-5 bg-white border border-[#F0E4E0] rounded-3xl shadow-xs transition-transform duration-300 hover:scale-[1.02]">
-      {showCustomImage && customUrl ? (
-        <div className="relative w-40 h-40 bg-white border border-[#F0E4E0]/45 rounded-2xl overflow-hidden flex items-center justify-center p-1">
-          <Image
-            src={customUrl}
-            alt={`${isWeChat ? "微信" : "支付宝"}收款码`}
-            fill
-            sizes="160px"
-            unoptimized
-            className="object-contain p-1"
-            onError={() => setFailedUrl(customUrl)}
-          />
-        </div>
-      ) : (
+    <div className="flex w-full flex-col items-center rounded-3xl border border-[#F0E4E0] bg-white p-5 shadow-xs">
+      {showRealImage && customUrl ? (
         <>
-          <svg className="w-40 h-40" viewBox="0 0 100 100">
-            <rect x="5" y="5" width="20" height="20" fill="none" stroke={color} strokeWidth="3" />
-            <rect x="10" y="10" width="10" height="10" fill={color} />
-
-            <rect x="75" y="5" width="20" height="20" fill="none" stroke={color} strokeWidth="3" />
-            <rect x="80" y="10" width="10" height="10" fill={color} />
-
-            <rect x="5" y="75" width="20" height="20" fill="none" stroke={color} strokeWidth="3" />
-            <rect x="10" y="80" width="10" height="10" fill={color} />
-
-            <path d="M 35,10 H 45 V 20 H 35 Z M 50,15 H 60 V 25 H 50 Z M 65,10 H 70 V 30 H 65 Z" fill={color} />
-            <path d="M 10,35 H 25 V 45 H 10 Z M 30,30 H 40 V 50 H 30 Z M 45,35 H 55 V 40 H 45 Z" fill={color} />
-            <path d="M 15,55 H 20 V 65 H 15 Z M 35,55 H 45 V 60 H 35 Z M 50,45 H 65 V 50 H 50 Z" fill={color} />
-            <path d="M 55,55 H 70 V 65 H 55 Z M 75,35 H 85 V 45 H 75 Z M 80,50 H 90 V 60 H 80 Z" fill={color} />
-            <path d="M 30,65 H 40 V 75 H 30 Z M 45,65 H 50 V 90 H 45 Z M 55,75 H 65 V 85 H 55 Z" fill={color} />
-            <path d="M 65,70 H 70 V 75 H 65 Z M 75,65 H 80 V 70 H 75 Z M 80,75 H 90 V 90 H 80 Z" fill={color} />
-
-            <circle cx="50" cy="50" r="14" fill="white" stroke={color} strokeWidth="1.5" />
-          </svg>
-          <span className="absolute top-[43%] text-[9px] font-bold tracking-tight" style={{ color }}>
-            {isWeChat ? "微信支付" : "支付宝"}
-          </span>
+          <div className="relative flex h-56 w-56 items-center justify-center overflow-hidden rounded-2xl border border-[#F0E4E0] bg-white p-2 sm:h-60 sm:w-60">
+            {/* Native img allows iPhone Safari / WeChat long-press QR scan & save */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={customUrl}
+              alt={`${channelLabel}收款码`}
+              className="h-full w-full object-contain"
+              onError={() => setFailedUrl(customUrl)}
+            />
+          </div>
+          <p className="mt-3 text-center text-xs font-semibold text-[#2D2420]">
+            {isEn
+              ? `Scan or long-press with ${channelLabel} to pay ¥${amount}`
+              : `使用${channelLabel}扫一扫（手机端可长按或保存图片扫码）支付 ￥${amount}`}
+          </p>
+          <a
+            href={customUrl}
+            download={`fanfou-${type}-qr${orderCode ? `-${orderCode}` : ""}.png`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#e7d8d0] bg-[#fbf7f4] px-3.5 py-1.5 text-[11px] font-medium text-[#5d4741] transition hover:border-[#ff2442]/40 hover:text-[#ff2442]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {isEn ? "Save / Open Full QR" : "保存 / 查看大图收款码"}
+          </a>
         </>
+      ) : (
+        <div className="flex w-full flex-col items-center rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-6 text-center">
+          <AlertTriangle className="mb-2 h-8 w-8 text-amber-500" />
+          <p className="text-sm font-semibold text-amber-900">
+            {isEn
+              ? `${channelLabel} QR code is being updated`
+              : `${channelLabel}收款码正在更新配置中`}
+          </p>
+          <p className="mt-1.5 text-xs leading-5 text-amber-800/90">
+            {isEn
+              ? "Please try the other payment tab, or contact admin@meal-meet.com with your order code so we can send you a direct payment link."
+              : "请先切换另一支付方式，或保留下方专属备注码联系管理员（admin@meal-meet.com）获取最新收款码完成锁座。"}
+          </p>
+        </div>
       )}
-      <span className="mt-3 text-xs font-semibold text-[#2D2420] opacity-80">
-        扫一扫转账预付款
-      </span>
     </div>
   );
 }
@@ -125,13 +163,25 @@ export function AttendButton({
 }: AttendButtonProps) {
   const { toast } = useToast();
   const router = useRouter();
+  const { locale } = useLocale();
+  const isEn = locale === "en";
   const [isAttending, setIsAttending] = useState(initialIsAttending);
   const [status, setStatus] = useState<AttendanceStatus>(initialStatus);
   const [loading, setLoading] = useState(false);
+  const [notifyingPaid, setNotifyingPaid] = useState(false);
   const [orderCode, setOrderCode] = useState<string | null>(initialOrderCode);
   const [isPayDialogOpen, setIsPayDialogOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [activeQR, setActiveQR] = useState<'wechat' | 'alipay'>('wechat');
+  const [copiedAmount, setCopiedAmount] = useState(false);
+  const [activeQR, setActiveQR] = useState<"wechat" | "alipay">(() => {
+    if (
+      isLikelyPlaceholderQrUrl(initialWechatQRCodeUrl) &&
+      !isLikelyPlaceholderQrUrl(initialAlipayQRCodeUrl)
+    ) {
+      return "alipay";
+    }
+    return "wechat";
+  });
 
   // 新增 2 笔费用明细的响应式状态与数据源
   const [orderAmount, setOrderAmount] = useState<number | null>(initialOrderAmount);
@@ -248,15 +298,48 @@ export function AttendButton({
 
   const handleCopyCode = () => {
     if (!orderCode) return;
-    navigator.clipboard.writeText(orderCode);
+    void navigator.clipboard.writeText(orderCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleCopyAmount = (amt: number) => {
+    void navigator.clipboard.writeText(String(amt));
+    setCopiedAmount(true);
+    setTimeout(() => setCopiedAmount(false), 2000);
+  };
+
+  const handleNotifyPaid = async () => {
+    setNotifyingPaid(true);
+    try {
+      const res = await fetch(`/api/events/${eventId}/reserve/notify`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(
+          data.message || "已通知管理员核对收款，核实后将为您锁定席位！"
+        );
+      } else {
+        toast.error(data.error || "提醒发送失败，请稍后重试");
+      }
+    } catch {
+      toast.error("网络错误，但您的订单已保存，管理员会定期核对");
+    } finally {
+      setNotifyingPaid(false);
+      setIsPayDialogOpen(false);
+      router.refresh();
+    }
+  };
+
+  // Dynamic platform fee calculation aligned with backend
+  const basePlatformFee = computeBasePlatformFee(estimatedSpend, serviceFeeRate);
+  const requiresPaymentFlow = priceAmount > 0 || basePlatformFee > 0;
+
   // 确认付款生成订单流程
   const handleConfirmReservation = async () => {
     const cleanPhone = contactPhone.replace(/\D/g, "").trim();
-    if (priceAmount > 0 && isPhoneMissing) {
+    if (requiresPaymentFlow && isPhoneMissing) {
       if (!/^1[3-9]\d{9}$/.test(cleanPhone)) {
         toast.error("请输入有效的 11 位中国大陆手机号，方便活动前通知和现场联络。");
         return;
@@ -292,7 +375,7 @@ export function AttendButton({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           couponCode: finalCouponCode,
-          phone: priceAmount > 0 && isPhoneMissing ? cleanPhone : undefined,
+          phone: requiresPaymentFlow && isPhoneMissing ? cleanPhone : undefined,
           refundMethod: priceAmount > 0 && isRefundInfoMissing ? refundMethod : undefined,
           refundAccount: priceAmount > 0 && isRefundInfoMissing ? refundAccount.trim() : undefined,
           refundRealName: priceAmount > 0 && isRefundInfoMissing ? refundRealName.trim() : undefined,
@@ -313,8 +396,7 @@ export function AttendButton({
         setOrderDepositFee(data.order.depositFee);
         setOrderCouponCode(data.order.couponCode);
 
-        // 如果用户更新了手机号或退款信息，同步更新本地状态
-        if (priceAmount > 0 && isPhoneMissing) {
+        if (requiresPaymentFlow && isPhoneMissing) {
           setIsPhoneMissing(false);
         }
         if (priceAmount > 0 && isRefundInfoMissing) {
@@ -322,10 +404,16 @@ export function AttendButton({
         }
 
         setIsAttending(true);
-        setStatus("PENDING");
+        const nextStatus = (data.attendance?.status as AttendanceStatus) || "PENDING";
+        setStatus(nextStatus);
         setIsPayDetailsDialogOpen(false);
-        setIsPayDialogOpen(true);
-        toast.success("成功生成支付预订订单！");
+        if (nextStatus === "CONFIRMED") {
+          toast.success(data.message || "报名成功并锁定席位！");
+          router.refresh();
+        } else {
+          setIsPayDialogOpen(true);
+          toast.success("成功生成付款订单，请扫码支付并备注订单码！");
+        }
       }
     } catch {
       toast.error("网络错误，请重试");
@@ -365,7 +453,7 @@ export function AttendButton({
         router.refresh();
       } else {
         // 加入活动
-        if (priceAmount > 0 && !isFull) {
+        if (requiresPaymentFlow && !isFull) {
           void loadCouponsIfNeeded();
           setIsPayDetailsDialogOpen(true);
         } else {
@@ -397,21 +485,34 @@ export function AttendButton({
     }
   };
 
-  // Dynamic platform fee calculation to align perfectly with the backend
-  const BUDGET_REFERENCE_PRICES: Record<string, number> = {
-    "经济实惠 (￥50-100/人)": 75,
-    "中端品质 (￥100-200/人)": 150,
-    "轻奢小资 (￥200-350/人)": 275,
-    "高端奢华 (￥350+/人)": 400,
-  };
-  const refSpend = estimatedSpend || "中端品质 (￥100-200/人)";
-  const refPrice = BUDGET_REFERENCE_PRICES[refSpend] || 150;
-  
-  const basePlatformFee = Math.round(refPrice * (serviceFeeRate / 100));
-
   const hasAppliedDiscount = hasPro || (coupons.length > 0 && useCoupon) || (customDiscountCode.trim().length > 0);
   const calculatedPlatformFee = hasAppliedDiscount ? 0 : basePlatformFee;
   const calculatedTotalAmount = calculatedPlatformFee + priceAmount;
+  const payableAmount = orderAmount ?? calculatedTotalAmount;
+
+  const ctaLabel = (() => {
+    if (loading) return isEn ? "Processing..." : "处理中...";
+    if (priceAmount > 0 && basePlatformFee > 0) {
+      return hasPro
+        ? isEn
+          ? `Reserve Seat (¥${priceAmount} Refundable Deposit)`
+          : `立即报名（Pro免服务费 · 押金 ￥${priceAmount}）`
+        : isEn
+          ? `Reserve Seat (¥${basePlatformFee} Fee + ¥${priceAmount} Deposit)`
+          : `立即报名（服务费 ￥${basePlatformFee} + 押金 ￥${priceAmount}，有券可免服务费）`;
+    }
+    if (priceAmount > 0) {
+      return isEn
+        ? `Reserve Seat (¥${priceAmount} Refundable Deposit)`
+        : `立即报名（可退押金 ￥${priceAmount}）`;
+    }
+    if (basePlatformFee > 0) {
+      return isEn
+        ? `Reserve Seat (¥${basePlatformFee} Service Fee)`
+        : `立即报名（服务费 ￥${basePlatformFee}，有券可免）`;
+    }
+    return isEn ? "Join Free" : "免费加入活动";
+  })();
 
   return (
     <>
@@ -427,13 +528,13 @@ export function AttendButton({
               >
                 {loading ? "处理中..." : "加入候补"}
               </Button>
-            ) : priceAmount > 0 ? (
+            ) : requiresPaymentFlow ? (
               <Button
                 onClick={handleToggle}
                 disabled={loading}
                 className="rounded-full px-6 bg-[#FF2442] hover:bg-[#FF4D63] text-white font-medium shadow-sm transition-transform hover:scale-[1.01]"
               >
-                {loading ? "处理中..." : `报名活动（应付押金 ￥${priceAmount}）`}
+                {ctaLabel}
               </Button>
             ) : (
               <Button
@@ -441,7 +542,7 @@ export function AttendButton({
                 disabled={loading}
                 className="rounded-full px-6 bg-[#FF2442] hover:bg-[#FF4D63] text-white font-medium shadow-sm transition-transform hover:scale-[1.01]"
               >
-                {loading ? "处理中..." : "加入活动"}
+                {ctaLabel}
               </Button>
             )
           ) : (
@@ -616,7 +717,7 @@ export function AttendButton({
             )}
 
             {/* 联系手机号补充表单（仅在缺失手机号时展示） */}
-            {priceAmount > 0 && isPhoneMissing && (
+            {requiresPaymentFlow && isPhoneMissing && (
               <div className="bg-[#FFF8F6] p-4 rounded-3xl border border-[#FF2442]/15 space-y-2.5 shadow-2xs">
                 <div className="space-y-1">
                   <div className="text-xs font-bold text-[#2D2420] flex items-center gap-1.5">
@@ -779,8 +880,20 @@ export function AttendButton({
             {/* 合并计费细则看板 */}
             <div className="w-full bg-white p-4 border border-[#F0E4E0] rounded-2xl shadow-2xs space-y-2.5">
               <div className="flex justify-between items-center text-xs text-[#B8A099]">
-                <span>费用明细</span>
-                <span className="text-lg font-black text-[#FF2442]">合计应付：￥{orderAmount ?? calculatedTotalAmount}</span>
+                <span>{isEn ? "Payment Summary" : "费用明细（不含现场餐费 AA）"}</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-lg font-black text-[#FF2442]">
+                    {isEn ? `Total: ¥${payableAmount}` : `合计应付：￥${payableAmount}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyAmount(payableAmount)}
+                    title="复制金额"
+                    className="rounded-md bg-[#fff2ef] px-2 py-0.5 text-[10px] font-medium text-[#ff2442] hover:bg-[#ff2442] hover:text-white transition"
+                  >
+                    {copiedAmount ? "已复制" : "复制金额"}
+                  </button>
+                </div>
               </div>
               <div className="border-t border-[#F0E4E0] pt-2 space-y-1 text-xs">
                 <div className="flex justify-between text-[#8f7772]">
@@ -823,10 +936,13 @@ export function AttendButton({
             </div>
 
             {/* 二维码展示 */}
-            <div className="flex justify-center w-full min-h-[220px]">
+            <div className="flex justify-center w-full">
               <QRCodeRenderer
                 type={activeQR}
                 customUrl={activeQR === "wechat" ? wechatQRCodeUrl : alipayQRCodeUrl}
+                amount={payableAmount}
+                orderCode={orderCode}
+                isEn={isEn}
               />
             </div>
 
@@ -857,20 +973,23 @@ export function AttendButton({
 
           <div className="mt-6 flex flex-col gap-2">
             <Button
-              onClick={() => {
-                setIsPayDialogOpen(false);
-                router.refresh();
-              }}
-              className="w-full rounded-full bg-[#FF2442] hover:bg-[#FF4D63] text-white font-semibold py-2.5"
+              onClick={() => void handleNotifyPaid()}
+              disabled={notifyingPaid}
+              className="w-full rounded-full bg-[#FF2442] hover:bg-[#FF4D63] text-white font-semibold py-2.5 flex items-center justify-center gap-1.5"
             >
-              我已扫码支付，等待管理员确认
+              <BellRing className="h-4 w-4" />
+              {notifyingPaid
+                ? "正在通知管理员..."
+                : isEn
+                  ? "I've Paid — Notify Admin to Verify"
+                  : "我已扫码支付，立即通知管理员核对"}
             </Button>
             <Button
               onClick={() => setIsPayDialogOpen(false)}
               variant="ghost"
               className="w-full rounded-full text-[#B8A099] hover:text-[#2D2420]"
             >
-              稍后支付
+              {isEn ? "Pay Later" : "稍后支付"}
             </Button>
           </div>
         </DialogContent>

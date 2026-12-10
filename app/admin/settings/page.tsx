@@ -6,7 +6,8 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ImageUpload } from "@/components/ui/ImageUpload";
 import { useToast } from "@/components/ui/toast";
-import { Loader2, Sparkles, QrCode } from "lucide-react";
+import { getQrReadinessStatus } from "@/lib/payment-utils";
+import { AlertTriangle, CheckCircle2, Loader2, Sparkles, QrCode } from "lucide-react";
 
 export default function SettingsPage() {
   const { toast } = useToast();
@@ -213,45 +214,108 @@ export default function SettingsPage() {
 
           {/* QR Code Upload Settings */}
           <Card className="bg-[#241918] border-[#2D1E1A] p-8 rounded-3xl shadow-lg space-y-6">
-            <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              <QrCode className="w-5 h-5 text-[#FF2442]" />
-              支付收款二维码配置
-            </h2>
-            <p className="text-xs text-[#B8A099] leading-relaxed">
-              用户报名周四晚餐活动时，系统将分别要求支付平台组织费和出席保证金。请上传您在微信/支付宝生成的<strong>「个人收款码（需带对账备注引导）」</strong>或<strong>「商家收款码」</strong>图片。如果未上传或上传失败，系统将自动回退到优雅的 SVG 占位图。
-            </p>
+            {(() => {
+              const qrStatus = getQrReadinessStatus({
+                wechatQRCodeUrl: settings.wechatQRCodeUrl,
+                alipayQRCodeUrl: settings.alipayQRCodeUrl,
+              });
+              return (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                      <QrCode className="w-5 h-5 text-[#FF2442]" />
+                      支付收款二维码配置
+                    </h2>
+                    {qrStatus.anyReady ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        收款码已就绪
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300">
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        需上传真实收款码
+                      </span>
+                    )}
+                  </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-2">
-              {/* WeChat QR Code */}
-              <div className="bg-[#1A1311] border border-[#2D1E1A] p-6 rounded-2xl flex flex-col items-center space-y-4">
-                <span className="text-sm font-semibold text-[#07C160]">微信收款二维码</span>
-                <ImageUpload
-                  value={settings.wechatQRCodeUrl}
-                  onChange={(url) => handleChange("wechatQRCodeUrl", url)}
-                  label="点击或拖拽上传微信收款码"
-                  type="event"
-                  aspect="square"
-                />
-                <span className="text-[11px] text-[#6B5A55] text-center">
-                  建议上传正方形、高清晰度的微信个人收钱码图片
-                </span>
-              </div>
+                  {(!qrStatus.wechatReady || !qrStatus.alipayReady) && (
+                    <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs leading-6 text-amber-200">
+                      <p className="font-semibold text-amber-100">
+                        ⚠️ 重要提示：检测到部分通道仍为占位图或未上传，无法被微信/支付宝扫描收款！
+                      </p>
+                      <p className="mt-1 opacity-90">
+                        请直接上传您手机微信「收付款 → 二维码收款 → 保存收款码」或支付宝「收钱 → 保存图片」导出的原始二维码图片，上传后记得点击底部「保存设置」。
+                      </p>
+                    </div>
+                  )}
 
-              {/* Alipay QR Code */}
-              <div className="bg-[#1A1311] border border-[#2D1E1A] p-6 rounded-2xl flex flex-col items-center space-y-4">
-                <span className="text-sm font-semibold text-[#1677FF]">支付宝收款二维码</span>
-                <ImageUpload
-                  value={settings.alipayQRCodeUrl}
-                  onChange={(url) => handleChange("alipayQRCodeUrl", url)}
-                  label="点击或拖拽上传支付宝收款码"
-                  type="event"
-                  aspect="square"
-                />
-                <span className="text-[11px] text-[#6B5A55] text-center">
-                  建议上传正方形、高清晰度的支付宝个人收钱码图片
-                </span>
-              </div>
-            </div>
+                  <p className="text-xs text-[#B8A099] leading-relaxed">
+                    用户报名活动时，系统会生成专属对账备注码（如 <code className="text-white">MM123456</code>）并展示下方收款码供扫码付款，同时向您的飞书推送实时收款提醒。
+                  </p>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-2">
+                    {/* WeChat QR Code */}
+                    <div className="bg-[#1A1311] border border-[#2D1E1A] p-6 rounded-2xl flex flex-col items-center space-y-4">
+                      <div className="flex w-full items-center justify-between">
+                        <span className="text-sm font-semibold text-[#07C160]">微信收款二维码</span>
+                        <span className="text-[11px] font-medium">
+                          {qrStatus.wechatReady ? (
+                            <span className="text-emerald-400">✅ 真实码已配置</span>
+                          ) : qrStatus.wechatPlaceholder ? (
+                            <span className="text-amber-400">⚠️ 疑似占位图</span>
+                          ) : (
+                            <span className="text-red-400">❌ 未上传</span>
+                          )}
+                        </span>
+                      </div>
+                      <ImageUpload
+                        value={settings.wechatQRCodeUrl}
+                        onChange={(url) => handleChange("wechatQRCodeUrl", url)}
+                        label="点击或拖拽上传真实微信收款码"
+                        type="event"
+                        aspect="square"
+                      />
+                      <Input
+                        value={settings.wechatQRCodeUrl}
+                        onChange={(e) => handleChange("wechatQRCodeUrl", e.target.value)}
+                        placeholder="或直接粘贴微信收款码图片链接 (https://...)"
+                        className="bg-[#241918] border-[#2D1E1A] text-white text-xs rounded-xl"
+                      />
+                    </div>
+
+                    {/* Alipay QR Code */}
+                    <div className="bg-[#1A1311] border border-[#2D1E1A] p-6 rounded-2xl flex flex-col items-center space-y-4">
+                      <div className="flex w-full items-center justify-between">
+                        <span className="text-sm font-semibold text-[#1677FF]">支付宝收款二维码</span>
+                        <span className="text-[11px] font-medium">
+                          {qrStatus.alipayReady ? (
+                            <span className="text-emerald-400">✅ 真实码已配置</span>
+                          ) : qrStatus.alipayPlaceholder ? (
+                            <span className="text-amber-400">⚠️ 疑似占位图</span>
+                          ) : (
+                            <span className="text-red-400">❌ 未上传</span>
+                          )}
+                        </span>
+                      </div>
+                      <ImageUpload
+                        value={settings.alipayQRCodeUrl}
+                        onChange={(url) => handleChange("alipayQRCodeUrl", url)}
+                        label="点击或拖拽上传真实支付宝收款码"
+                        type="event"
+                        aspect="square"
+                      />
+                      <Input
+                        value={settings.alipayQRCodeUrl}
+                        onChange={(e) => handleChange("alipayQRCodeUrl", e.target.value)}
+                        placeholder="或直接粘贴支付宝收款码图片链接 (https://...)"
+                        className="bg-[#241918] border-[#2D1E1A] text-white text-xs rounded-xl"
+                      />
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </Card>
 
           <Button
