@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { buildAmapStaticMapUrl, getCachedAmapLocation } from "@/lib/amap";
+import { getAddressRevealHours, parseActivityMeta } from "@/lib/activity-types";
 
 export const dynamic = "force-dynamic";
 
@@ -25,12 +26,14 @@ export async function GET(req: NextRequest) {
         where: { id: eventId },
         select: {
           id: true,
+          type: true,
           city: true,
           address: true,
           latitude: true,
           longitude: true,
           date: true,
           creatorId: true,
+          activityMeta: true,
           attendances: currentUser
             ? {
                 where: { userId: currentUser.id, status: "CONFIRMED" },
@@ -44,13 +47,17 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: "活动不存在" }, { status: 404 });
       }
 
+      const meta = parseActivityMeta(event.activityMeta);
+      const revealHours = getAddressRevealHours(event.type, meta);
       const isCreator = Boolean(currentUser && currentUser.id === event.creatorId);
       const isConfirmedAttendee =
         Array.isArray(event.attendances) && event.attendances.length > 0;
-      const revealTimeMs = event.date.getTime() - 24 * 60 * 60 * 1000;
+      const revealTimeMs = event.date.getTime() - revealHours * 60 * 60 * 1000;
+      const isPublicMeetingPoint = revealHours === 0;
       const canViewMap =
-        Boolean(currentUser) &&
-        (isCreator || isAdmin || (isConfirmedAttendee && Date.now() >= revealTimeMs));
+        isPublicMeetingPoint ||
+        (Boolean(currentUser) &&
+          (isCreator || isAdmin || (isConfirmedAttendee && Date.now() >= revealTimeMs)));
 
       if (!canViewMap) {
         return NextResponse.json(

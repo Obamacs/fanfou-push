@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { ToastProvider } from "@/components/ui/toast";
+import { LocaleProvider } from "@/components/i18n/LocaleProvider";
+import { getServerLocale } from "@/lib/i18n/server";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -14,10 +16,10 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  applicationName: "饭否",
-  title: "饭否 · 将陌生人变成朋友",
+  applicationName: "饭否 · Meal Meet",
+  title: "饭否 Meal Meet · 将陌生人变成朋友",
   description:
-    "无需个人简介，无需滑动匹配，无需费心策划。每周四晚 6 人一桌的城市盲盒晚餐，让有趣的人自然相遇。",
+    "无需个人简介，无需滑动匹配。每周四晚 6 人盲盒晚餐、同城英语角与户外露营跑步局，让有趣的人自然相遇。",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -30,14 +32,16 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const initialLocale = await getServerLocale();
+
   return (
     <html
-      lang="zh-CN"
+      lang={initialLocale === "en" ? "en" : "zh-CN"}
       className="h-full antialiased scroll-smooth"
       style={{
         fontFamily:
@@ -45,7 +49,9 @@ export default function RootLayout({
       }}
     >
       <body className="min-h-full flex flex-col selection:bg-[#ff2442]/15 selection:text-[#1f1715]">
-        <ToastProvider>{children}</ToastProvider>
+        <LocaleProvider initialLocale={initialLocale}>
+          <ToastProvider>{children}</ToastProvider>
+        </LocaleProvider>
       </body>
     </html>
   );

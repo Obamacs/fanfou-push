@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { requireAdminOrOpsKey } from "@/lib/api-helpers";
 import { logAdminAction } from "@/lib/admin-audit";
 import { resolveAmapLocation } from "@/lib/amap";
@@ -45,7 +46,9 @@ export async function PUT(
 
     const {
       title,
+      titleEn,
       description,
+      descriptionEn,
       type,
       city,
       address,
@@ -57,6 +60,7 @@ export async function PUT(
       estimatedSpicy,
       estimatedCuisine,
       alcoholPolicy,
+      activityMeta,
       status,
     } = result.data;
 
@@ -83,7 +87,9 @@ export async function PUT(
       where: { id: eventId },
       data: {
         ...(title !== undefined && { title }),
+        ...(titleEn !== undefined && { titleEn }),
         ...(description !== undefined && { description }),
+        ...(descriptionEn !== undefined && { descriptionEn }),
         ...(type !== undefined && { type }),
         ...(city !== undefined && { city }),
         ...(address !== undefined && { address }),
@@ -99,6 +105,12 @@ export async function PUT(
         ...(estimatedSpicy !== undefined && { estimatedSpicy }),
         ...(estimatedCuisine !== undefined && { estimatedCuisine }),
         ...(alcoholPolicy !== undefined && { alcoholPolicy }),
+        ...(activityMeta !== undefined && {
+          activityMeta:
+            activityMeta === null
+              ? Prisma.JsonNull
+              : (activityMeta as Prisma.InputJsonValue),
+        }),
         ...(status !== undefined && { status }),
       },
     });

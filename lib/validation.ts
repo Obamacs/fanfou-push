@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EVENT_TYPES } from "./constants";
+import { activityMetaSchema } from "./activity-types";
 
 const safeImageUrlSchema = z
   .string()
@@ -15,6 +16,7 @@ const safeImageUrlSchema = z
 // Event validation
 export const createEventSchema = z.object({
   title: z.string().min(1, "活动标题不能为空").max(100, "活动标题不能超过100字"),
+  titleEn: z.string().max(140, "英文标题不能超过140字").optional().nullable(),
   type: z.enum(EVENT_TYPES, { message: "活动类型无效" }),
   city: z.string().min(1, "城市不能为空").max(50, "城市名称过长"),
   address: z.string().max(200, "地址不能超过200字").optional().nullable(),
@@ -25,6 +27,7 @@ export const createEventSchema = z.object({
   maxAttendees: z.number().int().min(2).max(200).optional(),
   priceAmount: z.number().min(0).max(10000).optional(),
   description: z.string().max(2000, "描述不能超过2000字").optional().nullable(),
+  descriptionEn: z.string().max(2500, "英文描述不能超过2500字").optional().nullable(),
   imageUrl: safeImageUrlSchema.optional().nullable(),
   matchId: z.string().optional().nullable(),
   autoInviteMembers: z.array(z.string()).optional().nullable(),
@@ -32,6 +35,7 @@ export const createEventSchema = z.object({
   estimatedSpicy: z.string().max(100).optional().nullable(),
   estimatedCuisine: z.string().max(100).optional().nullable(),
   alcoholPolicy: z.string().max(100).optional().nullable(),
+  activityMeta: activityMetaSchema.optional().nullable(),
 });
 
 export type CreateEventInput = z.infer<typeof createEventSchema>;

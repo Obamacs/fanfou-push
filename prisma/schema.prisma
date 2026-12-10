@@ -251,7 +251,9 @@ model MatchMember {
 model Event {
   id           String      @id @default(cuid())
   title        String
+  titleEn      String?     // Optional English title for bilingual UI
   description  String?
+  descriptionEn String?    // Optional English description for bilingual UI
   type         String
   city         String
   address      String?
@@ -266,6 +268,7 @@ model Event {
   estimatedSpicy   String?     // 吃辣要求，例如 "微辣" | "清淡"
   estimatedCuisine String?     // 餐厅分类，例如 "湘菜" | "日料"
   alcoholPolicy    String?     // 饮酒规则，例如 "自由饮酒" | "无酒精"
+  activityMeta     Json?       // Structured vertical metadata (English Corner / Camping / Running)
   status       EventStatus @default(UPCOMING)
   creatorId    String
   matchId      String?     @unique

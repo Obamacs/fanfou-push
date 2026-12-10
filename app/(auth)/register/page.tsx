@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { ArrowRight, Mail, MailCheck, Smartphone, Sparkles } from "lucide-react";
+import { useLocale } from "@/components/i18n/LocaleProvider";
+import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
 
 const PHONE_REGEX = /^1[3-9]\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -16,6 +18,8 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function RegisterContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { locale } = useLocale();
+  const isEn = locale === "en";
   const inviteParam = searchParams.get("invite") || searchParams.get("code") || "";
 
   const [registerMethod, setRegisterMethod] = useState<"sms" | "email">("sms");
@@ -281,9 +285,21 @@ function RegisterContent() {
       <div className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-8 lg:min-h-0">
         <Card className="surface-card w-full max-w-md rounded-lg border-white/70 p-0 shadow-[0_24px_70px_rgba(90,35,30,0.12)]">
           <div className="p-7 sm:p-9">
+            <div className="mb-4 flex items-center justify-between">
+              <Link href="/" className="text-xs font-medium text-[#9d8580] hover:text-[#271f1d]">
+                ← {isEn ? "Home" : "返回首页"}
+              </Link>
+              <LanguageSwitcher compact />
+            </div>
             <div className="mb-8 lg:hidden">
-              <h1 className="gradient-text text-4xl font-semibold tracking-tight">饭否</h1>
-              <p className="mt-2 text-sm text-[#9d8580]">每周四晚，一场 6 个人的盲盒晚餐</p>
+              <h1 className="gradient-text text-4xl font-semibold tracking-tight">
+                {isEn ? "Fanfou" : "饭否"}
+              </h1>
+              <p className="mt-2 text-sm text-[#9d8580]">
+                {isEn
+                  ? "Blind Dinners · English Corner · Outdoors"
+                  : "每周四晚，一场 6 个人的盲盒晚餐"}
+              </p>
             </div>
 
             {registerMethod === "email" && emailSent ? (
@@ -345,11 +361,15 @@ function RegisterContent() {
                     <Sparkles className="h-3.5 w-3.5" />
                     New table
                   </div>
-                  <h2 className="text-3xl font-semibold tracking-tight text-[#271f1d]">创建账户</h2>
+                  <h2 className="text-3xl font-semibold tracking-tight text-[#271f1d]">
+                    {isEn ? "Create Account" : "创建账户"}
+                  </h2>
                   <p className="mt-2.5 text-sm leading-6 text-[#9d8580]">
-                    {registerMethod === "sms"
-                      ? "留下名字和手机号，一分钟内为你的周四晚留一个位置。"
-                      : "留下名字和邮箱，先为你的周四晚留一个位置。"}
+                    {isEn
+                      ? "Join with Mainland China phone SMS or email magic link — save your seat in 30 seconds."
+                      : registerMethod === "sms"
+                        ? "留下名字和手机号，一分钟内为你的周四晚留一个位置。"
+                        : "留下名字和邮箱，先为你的周四晚留一个位置。"}
                   </p>
                 </div>
 

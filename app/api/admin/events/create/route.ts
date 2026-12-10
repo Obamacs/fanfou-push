@@ -1,6 +1,8 @@
+import { Prisma } from "@prisma/client";
 import { requireAdminOrOpsKey } from "@/lib/api-helpers";
 import { logAdminAction } from "@/lib/admin-audit";
 import { resolveAmapLocation } from "@/lib/amap";
+import { getDefaultMaxAttendees } from "@/lib/activity-types";
 import { db } from "@/lib/db";
 import { createEventSchema, formatValidationErrors } from "@/lib/validation";
 import { revalidatePath } from "next/cache";
@@ -34,7 +36,9 @@ export async function POST(req: NextRequest) {
 
     const {
       title,
+      titleEn,
       description,
+      descriptionEn,
       type,
       city,
       address,
@@ -46,6 +50,7 @@ export async function POST(req: NextRequest) {
       estimatedSpicy,
       estimatedCuisine,
       alcoholPolicy,
+      activityMeta,
     } = parsed.data;
 
     const resolvedLocation = address
@@ -54,20 +59,23 @@ export async function POST(req: NextRequest) {
 
     const eventData = {
       title,
+      titleEn: titleEn ?? null,
       description: description ?? null,
+      descriptionEn: descriptionEn ?? null,
       type,
       city,
       address: address ?? null,
       latitude: resolvedLocation?.latitude ?? null,
       longitude: resolvedLocation?.longitude ?? null,
       date: new Date(date),
-      maxAttendees: maxAttendees ?? 6,
+      maxAttendees: maxAttendees ?? getDefaultMaxAttendees(type),
       priceAmount: priceAmount ?? 0,
       imageUrl: imageUrl ?? null,
       estimatedSpend: estimatedSpend ?? null,
       estimatedSpicy: estimatedSpicy ?? null,
       estimatedCuisine: estimatedCuisine ?? null,
       alcoholPolicy: alcoholPolicy ?? null,
+      ...(activityMeta ? { activityMeta: activityMeta as Prisma.InputJsonValue } : {}),
       creatorId: authResult.userId,
       status: "UPCOMING" as const,
     };

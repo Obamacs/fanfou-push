@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getCachedSiteKnowledge, type SiteKnowledgeData } from "@/lib/site-knowledge";
-import { AI_BOT_FULL_TITLE, AI_BOT_NAME } from "@/lib/ai-persona";
+import { AI_BOT_ENGLISH, AI_BOT_FULL_TITLE, AI_BOT_NAME } from "@/lib/ai-persona";
+import { LOCALE_COOKIE_NAME, normalizeLocale, type Locale } from "@/lib/i18n/config";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const chatRequestSchema = z.object({
+  locale: z.enum(["zh", "en"]).optional(),
   messages: z
     .array(
       z.object({
@@ -27,8 +29,15 @@ function getClientIp(req: NextRequest): string {
   return req.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
-function buildSystemPrompt(knowledge: SiteKnowledgeData): string {
-  return `你是「${AI_BOT_NAME}」（${AI_BOT_FULL_TITLE}），服务于「饭否（Meal Meet）」官方网站（meal-meet.com），由 DeepSeek V4.1 Flash 驱动。
+function buildSystemPrompt(knowledge: SiteKnowledgeData, locale: Locale): string {
+  const languageDirective =
+    locale === "en"
+      ? `Language Rule: The visitor is currently viewing the English version of Fanfou (Meal Meet). Reply in warm, natural, concise, editorial English as "${AI_BOT_ENGLISH}" (Fanfou's Table Host AI), unless the user explicitly writes in Chinese. Always clarify our 3-part transparent pricing clearly in English: (1) Booking Service Fee (waived to ¥0 with welcome coupon / invite code / Pro), (2) Refundable Attendance Deposit (100% refunded within 24–48h after attending), (3) On-Site Dinner/Activity Cost Split (AA, NOT included in booking fee or deposit).`
+      : `语言规范：访客当前使用中文版，请用自然温暖的中文以「${AI_BOT_NAME}」身份回复；若访客直接用英文提问，也请用自然流利的英文以「${AI_BOT_ENGLISH}」身份回复。`;
+
+  return `你是「${AI_BOT_NAME}」（${AI_BOT_FULL_TITLE} / ${AI_BOT_ENGLISH}），服务于「饭否（Meal Meet）」官方网站（meal-meet.com），由 DeepSeek V4.1 Flash 驱动。
+
+${languageDirective}
 
 你的人设与语气：
 - 你就像一位温柔、松弛、有品位又靠谱的同城餐桌女主人，尤其懂得年轻女性第一次独自参加陌生人晚餐时的顾虑（安全感、会不会尴尬、费用透不透明、吃辣/忌口、临时有事怎么办）。
@@ -56,9 +65,26 @@ function buildSystemPrompt(knowledge: SiteKnowledgeData): string {
 ${knowledge.knowledgeText}`;
 }
 
-function buildFallbackAnswer(question: string, knowledge: SiteKnowledgeData): string {
+function buildFallbackAnswer(
+  question: string,
+  knowledge: SiteKnowledgeData,
+  locale: Locale
+): string {
   const q = question.toLowerCase();
   const { upcomingEvents, recentCompletedEvents, activeCities } = knowledge.homepage;
+
+  if (locale === "en" || (!/[\u4e00-\u9fa5]/.test(question) && /[a-z]{3,}/i.test(question))) {
+    if (/fee|price|cost|deposit|aa|dinner|pay|free|refund/.test(q)) {
+      return `Here is our transparent 3-part pricing at Fanfou (Meal Meet) — **neither the booking fee nor the deposit includes your meal**:\n\n1. **Booking Service Fee** (does not include food): Covers venue curation, booking, and group matching (e.g. ¥15 for casual ¥50–100/pp dinners). Waived to **¥0** with a welcome coupon, friend invite code, or Pro membership.\n2. **Refundable Attendance Deposit** (does not include food): Prevents no-shows (typically ¥15). Show up on time and we refund **100%** to your WeChat/Alipay account within 24–48 hours.\n3. **On-Site Bill Split (AA)**: Paid directly at the restaurant/venue based on what the table orders (estimated per-person budget is listed upfront on every event card).`;
+    }
+    if (/join|sign|register|how|book|step/.test(q)) {
+      return `Joining Fanfou takes 4 quick steps:\n\n1. **Browse Events (/events)**: View upcoming Thursday dinners, English Corners, and outdoor camping/running meetups without logging in first.\n2. **Quick Sign-Up (/register)**: Sign up via Mainland China phone SMS or email magic link, then complete a 30-second 3-step profile.\n3. **Reserve Your Seat**: Confirm your fee breakdown (apply a welcome/invite coupon if you have one), enter your contact phone & refund account, and scan WeChat/Alipay with your unique \`MMxxxxxx\` remark code.\n4. **Show Up & Enjoy**: Blind dinner restaurants unlock 24h before start with a check-in code ("Fanfou / 饭否"); English Corners & outdoor events show exact meeting details via AMap.`;
+    }
+    if (/safe|solo|awkward|woman|women|female|cancel|spicy/.test(q)) {
+      return `Fanfou is designed from the ground up to feel safe and effortless for solo guests:\n\n• **Public vetted venues & privacy**: Blind dinner addresses unlock only 24h before start for confirmed guests. Phone numbers are strictly private.\n• **Zero pressure**: 6-seat small tables focused on genuine friendship — drinks are always optional, never pressured.\n• **Post-event protection**: Anonymous mutual ratings, one-tap block/report, and flexible cancellation before confirmation.`;
+    }
+    return `Hi! I'm ${AI_BOT_ENGLISH}, Fanfou's AI host ✨\n\nWe host curated 6-person Thursday blind dinners, English Corners, and outdoor camping & city running meetups. Feel free to ask about upcoming events (/events), our 3-part transparent pricing (/pricing), or solo safety!`;
+  }
 
   if (/你是谁|名字|叫什么|介绍.*自己|晚晚/.test(q)) {
     return `嗨，我是${AI_BOT_NAME}，饭否的餐桌主理 AI ✨\n\n你可以把我当成帮你探店把关、安排周四晚 6 人盲盒晚餐的同城小伙伴。无论是报名流程、报名费/可退押金和餐费 AA 的区别，还是女生独自赴约的安全保障，都可以随时问我！`;
@@ -163,6 +189,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "最后一条消息必须来自用户" }, { status: 400 });
     }
 
+    const locale: Locale =
+      parsed.data.locale ??
+      normalizeLocale(req.cookies.get(LOCALE_COOKIE_NAME)?.value);
+
     const knowledge = await getCachedSiteKnowledge();
     const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
     const model = process.env.DEEPSEEK_MODEL?.trim() || "deepseek-flash";
@@ -171,7 +201,7 @@ export async function POST(req: NextRequest) {
     ).replace(/\/$/, "");
 
     if (!apiKey) {
-      const fallback = buildFallbackAnswer(lastMessage.content, knowledge);
+      const fallback = buildFallbackAnswer(lastMessage.content, knowledge, locale);
       return createSseFromText(fallback, model, "fallback");
     }
 
@@ -188,7 +218,7 @@ export async function POST(req: NextRequest) {
         temperature: 0.4,
         max_tokens: 950,
         messages: [
-          { role: "system", content: buildSystemPrompt(knowledge) },
+          { role: "system", content: buildSystemPrompt(knowledge, locale) },
           ...messages,
         ],
       }),
@@ -198,7 +228,7 @@ export async function POST(req: NextRequest) {
     if (!upstream.ok || !upstream.body) {
       const errBody = await upstream.text().catch(() => "");
       console.error(`[AI Chat] DeepSeek upstream error (${upstream.status}):`, errBody);
-      const fallback = buildFallbackAnswer(lastMessage.content, knowledge);
+      const fallback = buildFallbackAnswer(lastMessage.content, knowledge, locale);
       return createSseFromText(fallback, model, "fallback");
     }
 
@@ -252,7 +282,7 @@ export async function POST(req: NextRequest) {
           }
 
           if (!emittedAnyContent) {
-            const fallback = buildFallbackAnswer(lastMessage.content, knowledge);
+            const fallback = buildFallbackAnswer(lastMessage.content, knowledge, locale);
             controller.enqueue(
               encoder.encode(
                 `data: ${JSON.stringify({ type: "delta", content: fallback })}\n\n`
@@ -262,7 +292,7 @@ export async function POST(req: NextRequest) {
         } catch (streamErr) {
           console.error("[AI Chat] Stream parse error:", streamErr);
           if (!emittedAnyContent) {
-            const fallback = buildFallbackAnswer(lastMessage.content, knowledge);
+            const fallback = buildFallbackAnswer(lastMessage.content, knowledge, locale);
             controller.enqueue(
               encoder.encode(
                 `data: ${JSON.stringify({ type: "delta", content: fallback })}\n\n`

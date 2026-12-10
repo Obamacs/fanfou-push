@@ -2,7 +2,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { resolveAmapLocation } from "@/lib/amap";
 import { updateEventSchema, formatValidationErrors } from "@/lib/validation";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 
@@ -147,6 +147,7 @@ export async function PATCH(
 
     const {
       title,
+      titleEn,
       type,
       city,
       address,
@@ -154,15 +155,18 @@ export async function PATCH(
       maxAttendees,
       priceAmount,
       description,
+      descriptionEn,
       imageUrl,
       estimatedSpend,
       estimatedSpicy,
       estimatedCuisine,
       alcoholPolicy,
+      activityMeta,
     } = validation.data;
 
     const updateData: Prisma.EventUpdateInput = {};
     if (title !== undefined) updateData.title = title;
+    if (titleEn !== undefined) updateData.titleEn = titleEn;
     if (type !== undefined) updateData.type = type;
     if (city !== undefined) updateData.city = city;
     if (address !== undefined) {
@@ -181,8 +185,15 @@ export async function PATCH(
     if (priceAmount !== undefined)
       updateData.priceAmount = Math.max(0, priceAmount);
     if (description !== undefined) updateData.description = description;
+    if (descriptionEn !== undefined) updateData.descriptionEn = descriptionEn;
     if (imageUrl !== undefined) updateData.imageUrl = imageUrl;
     if (estimatedSpend !== undefined) updateData.estimatedSpend = estimatedSpend;
+    if (activityMeta !== undefined) {
+      updateData.activityMeta =
+        activityMeta === null
+          ? Prisma.JsonNull
+          : (activityMeta as Prisma.InputJsonValue);
+    }
     if (estimatedSpicy !== undefined) updateData.estimatedSpicy = estimatedSpicy;
     if (estimatedCuisine !== undefined) updateData.estimatedCuisine = estimatedCuisine;
     if (alcoholPolicy !== undefined) updateData.alcoholPolicy = alcoholPolicy;

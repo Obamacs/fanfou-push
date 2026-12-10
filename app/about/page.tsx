@@ -3,54 +3,95 @@ import Link from "next/link";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { CITIES } from "@/lib/constants";
+import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
+import { getServerLocale } from "@/lib/i18n/server";
 import { Coffee, Dumbbell, Heart, Sparkles, Utensils, Users, ChevronRight } from "lucide-react";
 
-export default function AboutPage() {
-  const values = [
-    {
-      icon: Heart,
-      title: "友谊优先",
-      description: "真正的友谊能改变生活。我们相信每个人都值得拥有真诚的连接。",
-    },
-    {
-      icon: Users,
-      title: "真实连接",
-      description: "通过精心策划的聚会，让陌生人在轻松的氛围中自然相识。",
-    },
-    {
-      icon: Sparkles,
-      title: "轻松出现",
-      description: "无需个人简介、无需滑动匹配。选择活动，出现就好。",
-    },
-  ];
+export const dynamic = "force-dynamic";
 
-  const stats = [
-    { number: `${CITIES.length} 城`, label: "规划覆盖城市（长沙优先开放）" },
-    { number: "20+", label: "同频兴趣标签" },
-    { number: "6 人", label: "黄金小桌比例" },
-    { number: "3步", label: "极简参与流程" },
-  ];
+export default async function AboutPage() {
+  const locale = await getServerLocale();
+  const isEn = locale === "en";
 
-  const activities = [
-    { icon: Utensils, title: "聚餐晚宴", desc: "在温暖餐桌里，享受美食和自然对话。" },
-    { icon: Coffee, title: "饮品小聚", desc: "轻松环境中，和新朋友交换故事。" },
-    { icon: Dumbbell, title: "运动健身", desc: "用共同兴趣开启更有活力的连接。" },
-  ];
+  const values = isEn
+    ? [
+        {
+          icon: Heart,
+          title: "Friendship First",
+          description: "Genuine friendship transforms city life. We build warm spaces for real connection.",
+        },
+        {
+          icon: Users,
+          title: "Real-World Presence",
+          description: "Curated small-group dinners, English Corners, and outdoor runs that feel effortless.",
+        },
+        {
+          icon: Sparkles,
+          title: "Just Show Up",
+          description: "No long bios, no endless swiping. Pick an event, show up, and enjoy the evening.",
+        },
+      ]
+    : [
+        {
+          icon: Heart,
+          title: "友谊优先",
+          description: "真正的友谊能改变生活。我们相信每个人都值得拥有真诚的连接。",
+        },
+        {
+          icon: Users,
+          title: "真实连接",
+          description: "通过精心策划的盲盒晚餐、英语角与户外露营跑步，让陌生人自然相识。",
+        },
+        {
+          icon: Sparkles,
+          title: "轻松出现",
+          description: "无需个人简介、无需滑动匹配。选择活动，出现就好。",
+        },
+      ];
+
+  const stats = isEn
+    ? [
+        { number: `${CITIES.length}`, label: "Cities Planned (Changsha Live)" },
+        { number: "20+", label: "Shared Interest Tags" },
+        { number: "4", label: "Dinner · English · Camp · Run" },
+        { number: "3 Steps", label: "Effortless Onboarding" },
+      ]
+    : [
+        { number: `${CITIES.length} 城`, label: "规划覆盖城市（长沙优先开放）" },
+        { number: "20+", label: "同频兴趣标签" },
+        { number: "6 人", label: "黄金小桌比例" },
+        { number: "3步", label: "极简参与流程" },
+      ];
+
+  const activities = isEn
+    ? [
+        { icon: Utensils, title: "Blind Dinners", desc: "6 strangers sharing great food and effortless conversation." },
+        { icon: Coffee, title: "English Corner", desc: "Relaxed bilingual & English-only café chats with topic cards." },
+        { icon: Dumbbell, title: "Camping & Runs", desc: "Weekend glamping & easy 5K city runs powered by endorphins." },
+      ]
+    : [
+        { icon: Utensils, title: "聚餐晚宴", desc: "在温暖餐桌里，享受美食和自然对话。" },
+        { icon: Coffee, title: "同城英语角", desc: "全英/双语咖啡馆轻松聊天，话题卡自然破冰。" },
+        { icon: Dumbbell, title: "露营与跑步", desc: "周末轻奢露营与城市慢跑，用共同兴趣开启更有活力的连接。" },
+      ];
 
   return (
     <div className="min-h-screen bg-[#fff9f7] text-[#271f1d]">
       <nav className="sticky top-0 z-40 border-b border-[#f0e4e0] bg-white/80 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link href="/" className="text-xl font-semibold tracking-tight">
-            饭否
+            {isEn ? "Fanfou · Meal Meet" : "饭否"}
           </Link>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <LanguageSwitcher compact />
             <Link href="/login">
-              <Button variant="ghost" className="rounded-full text-sm text-[#9d8580]">登录</Button>
+              <Button variant="ghost" className="rounded-full text-sm text-[#9d8580]">
+                {isEn ? "Log in" : "登录"}
+              </Button>
             </Link>
             <Link href="/register">
               <Button className="gradient-btn h-9 rounded-full px-5 text-sm text-white">
-                注册
+                {isEn ? "Sign up" : "注册"}
               </Button>
             </Link>
           </div>

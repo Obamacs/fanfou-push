@@ -1,10 +1,11 @@
 import { auth } from "@/lib/auth";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { resolveAmapLocation } from "@/lib/amap";
+import { getDefaultMaxAttendees } from "@/lib/activity-types";
 import { EVENT_TYPES } from "@/lib/constants";
 import { createEventSchema, formatValidationErrors } from "@/lib/validation";
 import { requirePermission, logAuditEvent } from "@/lib/permissions";
-import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 
@@ -111,6 +112,7 @@ export async function POST(req: NextRequest) {
 
     const {
       title,
+      titleEn,
       type,
       city,
       address,
@@ -118,6 +120,7 @@ export async function POST(req: NextRequest) {
       maxAttendees,
       priceAmount,
       description,
+      descriptionEn,
       imageUrl,
       matchId,
       autoInviteMembers,
@@ -125,6 +128,7 @@ export async function POST(req: NextRequest) {
       estimatedSpicy,
       estimatedCuisine,
       alcoholPolicy,
+      activityMeta,
     } = validation.data;
 
     if (matchId && !isAdmin) {
@@ -143,7 +147,7 @@ export async function POST(req: NextRequest) {
     }
 
     const eventDate = new Date(date);
-    const max = Math.max(2, Math.min(200, maxAttendees || 6));
+    const max = Math.max(2, Math.min(200, maxAttendees || getDefaultMaxAttendees(type)));
     const price = Math.max(0, Math.min(10000, priceAmount || 0));
     const resolvedLocation = address
       ? await resolveAmapLocation(address, city)
@@ -153,6 +157,7 @@ export async function POST(req: NextRequest) {
       const newEvent = await tx.event.create({
         data: {
           title,
+          titleEn: titleEn || null,
           type,
           city,
           address,
@@ -162,6 +167,7 @@ export async function POST(req: NextRequest) {
           maxAttendees: max,
           priceAmount: price,
           description,
+          descriptionEn: descriptionEn || null,
           imageUrl,
           creatorId: userId,
           status: "UPCOMING",
@@ -170,6 +176,9 @@ export async function POST(req: NextRequest) {
           estimatedSpicy: estimatedSpicy || null,
           estimatedCuisine: estimatedCuisine || null,
           alcoholPolicy: alcoholPolicy || null,
+          ...(activityMeta
+            ? { activityMeta: activityMeta as Prisma.InputJsonValue }
+            : {}),
         },
         include: {
           creator: {

@@ -1,9 +1,13 @@
 "use client";
 
 import { Sparkles } from "lucide-react";
-import { AI_BOT_NAME, HERO_QUICK_PROMPTS } from "@/lib/ai-persona";
+import { getAiPersona } from "@/lib/ai-persona";
+import { useLocale } from "@/components/i18n/LocaleProvider";
 
 export function HeroQuickAsk() {
+  const { locale } = useLocale();
+  const persona = getAiPersona(locale);
+
   const triggerAsk = (question: string) => {
     window.dispatchEvent(
       new CustomEvent("fanfou:ask-ai", { detail: { question } })
@@ -15,9 +19,11 @@ export function HeroQuickAsk() {
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8d746d]">
           <Sparkles className="h-3.5 w-3.5 text-[#ff2442]" />
-          问问主理 AI「{AI_BOT_NAME}」：
+          {locale === "en"
+            ? `Ask ${persona.name} (AI Host):`
+            : `问问主理 AI「${persona.name}」：`}
         </span>
-        {HERO_QUICK_PROMPTS.map((prompt) => (
+        {persona.heroPrompts.map((prompt) => (
           <button
             key={prompt}
             type="button"

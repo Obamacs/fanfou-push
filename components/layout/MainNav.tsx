@@ -13,14 +13,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { signOutAction } from "@/app/actions/auth";
-
-const NAV_ITEMS = [
-  { href: "/dashboard", icon: Home, label: "首页", title: "今日餐桌" },
-  { href: "/events", icon: Calendar, label: "活动", title: "探索活动" },
-  { href: "/match", icon: Heart, label: "匹配", title: "同频匹配" },
-  { href: "/messages", icon: MessageCircle, label: "消息", title: "站内消息" },
-  { href: "/profile", icon: User, label: "我的", title: "个人主页" },
-];
+import { useLocale } from "@/components/i18n/LocaleProvider";
+import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
+import { localizeCity } from "@/lib/i18n/config";
 
 interface MainNavProps {
   userInitial: string;
@@ -30,12 +25,30 @@ interface MainNavProps {
 
 export function MainNav({ userInitial, userName, userCity }: MainNavProps) {
   const pathname = usePathname();
+  const { locale } = useLocale();
+  const isEn = locale === "en";
+
+  const navItems = isEn
+    ? [
+        { href: "/dashboard", icon: Home, label: "Home", title: "Dashboard" },
+        { href: "/events", icon: Calendar, label: "Events", title: "Explore Events" },
+        { href: "/match", icon: Heart, label: "Match", title: "Matching" },
+        { href: "/messages", icon: MessageCircle, label: "Inbox", title: "Messages" },
+        { href: "/profile", icon: User, label: "Me", title: "Profile" },
+      ]
+    : [
+        { href: "/dashboard", icon: Home, label: "首页", title: "今日餐桌" },
+        { href: "/events", icon: Calendar, label: "活动", title: "探索活动" },
+        { href: "/match", icon: Heart, label: "匹配", title: "同频匹配" },
+        { href: "/messages", icon: MessageCircle, label: "消息", title: "站内消息" },
+        { href: "/profile", icon: User, label: "我的", title: "个人主页" },
+      ];
 
   const isActive = (href: string) =>
     pathname === href || pathname.startsWith(`${href}/`);
 
   const activeItem =
-    NAV_ITEMS.find((item) => isActive(item.href)) ?? NAV_ITEMS[0];
+    navItems.find((item) => isActive(item.href)) ?? navItems[0];
 
   return (
     <>
@@ -49,7 +62,7 @@ export function MainNav({ userInitial, userName, userCity }: MainNavProps) {
               </span>
               <div className="flex items-baseline gap-2">
                 <span className="font-editorial text-xl font-semibold tracking-tight text-[#1f1715]">
-                  饭否
+                  {isEn ? "Fanfou" : "饭否"}
                 </span>
                 <span className="text-[10px] font-medium uppercase tracking-[0.22em] text-[#9b847c]">
                   Meal Meet
@@ -59,7 +72,7 @@ export function MainNav({ userInitial, userName, userCity }: MainNavProps) {
           </div>
 
           <div className="flex items-center rounded-full border border-[#eadbd4] bg-white/85 p-1 shadow-[0_2px_12px_rgba(38,24,20,0.03)]">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const active = isActive(item.href);
               return (
                 <Link
@@ -78,13 +91,14 @@ export function MainNav({ userInitial, userName, userCity }: MainNavProps) {
             })}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <LanguageSwitcher />
             <Link
               href="/"
               className="hidden items-center gap-1 rounded-full border border-[#eadbd4] bg-white/80 px-3 py-1.5 text-xs font-medium text-[#6f5a53] transition hover:border-[#ff2442]/40 hover:text-[#ff2442] lg:inline-flex"
             >
               <Sparkles className="h-3.5 w-3.5 text-[#ff2442]" />
-              品牌首页
+              {isEn ? "Home" : "品牌首页"}
             </Link>
             <Link
               href="/profile"
@@ -101,7 +115,7 @@ export function MainNav({ userInitial, userName, userCity }: MainNavProps) {
                 className="rounded-full text-[13px] text-[#8f7772] hover:bg-[#f2e7e1] hover:text-[#1f1715]"
               >
                 <LogOut className="mr-1.5 h-4 w-4" />
-                退出
+                {isEn ? "Sign Out" : "退出"}
               </Button>
             </form>
           </div>
@@ -121,9 +135,10 @@ export function MainNav({ userInitial, userName, userCity }: MainNavProps) {
           </Link>
 
           <div className="flex items-center gap-2">
+            <LanguageSwitcher compact />
             {userCity && (
-              <span className="rounded-full border border-[#eadbd4] bg-white/90 px-2.5 py-1 text-[11px] font-medium text-[#6f5a53]">
-                {userCity}
+              <span className="hidden rounded-full border border-[#eadbd4] bg-white/90 px-2.5 py-1 text-[11px] font-medium text-[#6f5a53] sm:inline">
+                {localizeCity(userCity, locale)}
               </span>
             )}
             <Link
@@ -138,11 +153,11 @@ export function MainNav({ userInitial, userName, userCity }: MainNavProps) {
 
       {/* Mobile / iPhone Native Frosted Bottom Tab Bar */}
       <nav
-        aria-label="主导航"
+        aria-label={isEn ? "Main navigation" : "主导航"}
         className="safe-area-bottom fixed bottom-0 left-0 right-0 z-40 border-t border-[#e8d9d1]/90 bg-[#fbf7f4]/92 shadow-[0_-10px_32px_rgba(24,17,15,0.08)] backdrop-blur-2xl md:hidden"
       >
         <div className="mx-auto flex max-w-md items-center justify-around px-2 pt-1.5 pb-1.5">
-          {NAV_ITEMS.map(({ href, icon: Icon, label }) => {
+          {navItems.map(({ href, icon: Icon, label }) => {
             const active = isActive(href);
             return (
               <Link

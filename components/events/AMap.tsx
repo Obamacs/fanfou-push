@@ -10,6 +10,7 @@ import {
   Navigation,
   Plus,
 } from "lucide-react";
+import { useLocale } from "@/components/i18n/LocaleProvider";
 
 interface AMapProps {
   eventId?: string;
@@ -34,6 +35,8 @@ export function AMap({
   resolvedAddress,
   district,
 }: AMapProps) {
+  const { locale } = useLocale();
+  const isEn = locale === "en";
   const [zoom, setZoom] = useState(16);
   const [imgError, setImgError] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -91,7 +94,7 @@ export function AMap({
         {/* Top-left AMap Verified Pill */}
         <div className="pointer-events-none absolute left-3.5 top-3.5 inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-[#18110f]/82 px-3 py-1 text-[11px] font-medium text-white shadow-sm backdrop-blur-md">
           <span className="h-1.5 w-1.5 rounded-full bg-[#ff2442]" />
-          高德地图精准定位
+          {isEn ? "AMap Verified Pin" : "高德地图精准定位"}
           {district ? ` · ${district}` : city ? ` · ${city}` : ""}
         </div>
 
@@ -151,12 +154,12 @@ export function AMap({
             {copied ? (
               <>
                 <Check className="h-3.5 w-3.5 text-emerald-600" />
-                已复制地址
+                {isEn ? "Copied" : "已复制地址"}
               </>
             ) : (
               <>
                 <Copy className="h-3.5 w-3.5" />
-                复制地址
+                {isEn ? "Copy Address" : "复制地址"}
               </>
             )}
           </button>
@@ -168,7 +171,7 @@ export function AMap({
             className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#ff2442] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#e11c38] active:scale-95"
           >
             <Navigation className="h-3.5 w-3.5" />
-            高德地图导航
+            {isEn ? "Navigate in AMap" : "高德地图导航"}
             <ExternalLink className="h-3 w-3 opacity-80" />
           </a>
         </div>

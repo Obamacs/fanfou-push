@@ -46,7 +46,9 @@ export interface HomepageSnapshot {
   upcomingEvents: Array<{
     id: string;
     title: string;
+    titleEn: string | null;
     description: string | null;
+    descriptionEn: string | null;
     type: string;
     city: string;
     date: string;
@@ -59,12 +61,15 @@ export interface HomepageSnapshot {
     estimatedCuisine: string | null;
     estimatedSpicy: string | null;
     alcoholPolicy: string | null;
+    activityMeta: unknown;
     imageUrl: string | null;
   }>;
   recentCompletedEvents: Array<{
     id: string;
     title: string;
+    titleEn: string | null;
     description: string | null;
+    descriptionEn: string | null;
     type: string;
     city: string;
     dateLabel: string;
@@ -110,7 +115,9 @@ export const getCachedSiteKnowledge = unstable_cache(
         select: {
           id: true,
           title: true,
+          titleEn: true,
           description: true,
+          descriptionEn: true,
           type: true,
           city: true,
           address: true,
@@ -121,6 +128,7 @@ export const getCachedSiteKnowledge = unstable_cache(
           estimatedCuisine: true,
           estimatedSpicy: true,
           alcoholPolicy: true,
+          activityMeta: true,
           imageUrl: true,
           attendances: {
             where: { status: "CONFIRMED" },
@@ -135,7 +143,9 @@ export const getCachedSiteKnowledge = unstable_cache(
         select: {
           id: true,
           title: true,
+          titleEn: true,
           description: true,
+          descriptionEn: true,
           type: true,
           city: true,
           date: true,
@@ -171,7 +181,9 @@ export const getCachedSiteKnowledge = unstable_cache(
       return {
         id: ev.id,
         title: ev.title,
+        titleEn: ev.titleEn,
         description: ev.description,
+        descriptionEn: ev.descriptionEn,
         type: ev.type,
         city: ev.city,
         // Never leak unrevealed restaurant address in knowledge text
@@ -186,6 +198,7 @@ export const getCachedSiteKnowledge = unstable_cache(
         estimatedCuisine: ev.estimatedCuisine,
         estimatedSpicy: ev.estimatedSpicy,
         alcoholPolicy: ev.alcoholPolicy,
+        activityMeta: ev.activityMeta,
         imageUrl: ev.imageUrl,
       };
     });
@@ -193,7 +206,9 @@ export const getCachedSiteKnowledge = unstable_cache(
     const recentCompletedEvents = completedEventsRaw.map((ev) => ({
       id: ev.id,
       title: ev.title,
+      titleEn: ev.titleEn,
       description: ev.description,
+      descriptionEn: ev.descriptionEn,
       type: ev.type,
       city: ev.city,
       dateLabel: formatShanghaiDate(ev.date),
@@ -266,7 +281,8 @@ export const getCachedSiteKnowledge = unstable_cache(
 - 平台名称：饭否（Meal Meet），官网 https://meal-meet.com
 - 你的名字与身份：${AI_BOT_NAME}（${AI_BOT_FULL_TITLE}），温柔松弛、靠谱有审美的同城餐桌主理人。
 - Slogan：将陌生人变成朋友。
-- 核心模式：每周四晚（以及周末/主题活动），6 人一桌的城市盲盒晚餐与线下兴趣聚会。
+- 核心模式：以每周四晚 6 人盲盒晚餐为核心，同时支持升级扩展至「英语角（English Corner）」、「户外露营（Outdoor Camping）」与「城市跑步（City Running）」等多元线下同城社群活动。
+- 语言支持：网站默认中文版，右上角支持一键切换中英文（中文 / EN），欢迎海内外朋友与国际友人加入。
 - 品牌价值观：友谊优先、真实连接、轻松出现——不需要写长篇个人简介、不需要在手机上左滑右滑、不需要费心找餐厅做攻略，选好时间直接出现就好。
 
 ## 2. 如何参与和报名（完整 4 步实操）
@@ -363,7 +379,9 @@ ${reviewsSection ? `\n## 12. 用户真实评价摘录\n${reviewsSection}` : ""}
         upcomingEvents: upcomingEvents.map((ev) => ({
           id: ev.id,
           title: ev.title,
+          titleEn: ev.titleEn,
           description: ev.description,
+          descriptionEn: ev.descriptionEn,
           type: ev.type,
           city: ev.city,
           date: ev.date,
@@ -376,6 +394,7 @@ ${reviewsSection ? `\n## 12. 用户真实评价摘录\n${reviewsSection}` : ""}
           estimatedCuisine: ev.estimatedCuisine,
           estimatedSpicy: ev.estimatedSpicy,
           alcoholPolicy: ev.alcoholPolicy,
+          activityMeta: ev.activityMeta,
           imageUrl: ev.imageUrl,
         })),
         recentCompletedEvents,
@@ -384,6 +403,6 @@ ${reviewsSection ? `\n## 12. 用户真实评价摘录\n${reviewsSection}` : ""}
       knowledgeText,
     };
   },
-  ["site-knowledge-v3"],
+  ["site-knowledge-v4"],
   { tags: ["site-knowledge"], revalidate: 300 }
 );

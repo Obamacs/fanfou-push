@@ -17,6 +17,8 @@ import {
   Sparkles,
   UsersRound,
 } from "lucide-react";
+import { useLocale } from "@/components/i18n/LocaleProvider";
+import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
 
 const PHONE_REGEX = /^1[3-9]\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -24,6 +26,8 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function LoginContent({ heroSrc }: { heroSrc: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { locale } = useLocale();
+  const isEn = locale === "en";
   const errorParam = searchParams.get("error");
   const detailsParam = searchParams.get("details");
   const successParam = searchParams.get("success");
@@ -325,9 +329,21 @@ export default function LoginContent({ heroSrc }: { heroSrc: string }) {
             </div>
           ) : (
             <div className="surface-card rounded-lg p-7 shadow-[0_24px_70px_rgba(90,35,30,0.12)] sm:p-9">
+              <div className="mb-4 flex items-center justify-between">
+                <Link href="/" className="text-xs font-medium text-[#9d8580] hover:text-[#271f1d]">
+                  ← {isEn ? "Home" : "返回首页"}
+                </Link>
+                <LanguageSwitcher compact />
+              </div>
               <div className="mb-8 lg:hidden">
-                <h1 className="gradient-text text-4xl font-semibold tracking-tight">饭否</h1>
-                <p className="mt-2 text-sm text-[#9d8580]">每周四晚，一场 6 个人的盲盒晚餐</p>
+                <h1 className="gradient-text text-4xl font-semibold tracking-tight">
+                  {isEn ? "Fanfou" : "饭否"}
+                </h1>
+                <p className="mt-2 text-sm text-[#9d8580]">
+                  {isEn
+                    ? "Blind Dinners · English Corner · Outdoors"
+                    : "每周四晚，一场 6 个人的盲盒晚餐"}
+                </p>
               </div>
 
               <div className="mb-6">

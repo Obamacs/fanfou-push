@@ -1,20 +1,27 @@
 import Link from "next/link";
 import { ArrowRight, ShieldCheck } from "lucide-react";
+import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
+import { getServerLocale } from "@/lib/i18n/server";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "用户协议与隐私保护政策 · 饭否 Meal Meet",
+  title: "用户协议与隐私保护政策 · Terms & Privacy | 饭否 Meal Meet",
   description:
-    "饭否（meal-meet.com）用户服务协议、线下聚餐安全准则与个人隐私保护说明。",
+    "Fanfou (meal-meet.com) User Terms, Community Safety Guidelines, and Privacy Policy.",
 };
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  const locale = await getServerLocale();
+  const isEn = locale === "en";
+
   return (
     <div className="min-h-screen bg-[#fbf7f4] text-[#1f1715]">
       <header className="safe-area-top sticky top-0 z-40 border-b border-[#ece0d9]/90 bg-[#fbf7f4]/88 backdrop-blur-2xl">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 md:h-16 lg:px-8">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 md:h-16 lg:px-8">
           <Link href="/" className="flex items-baseline gap-2">
             <span className="font-editorial text-xl font-semibold text-[#1f1715] md:text-2xl">
-              饭否
+              {isEn ? "Fanfou" : "饭否"}
             </span>
             <span className="hidden text-[11px] font-medium uppercase tracking-[0.22em] text-[#9b847c] sm:inline">
               Meal Meet
@@ -22,25 +29,28 @@ export default function TermsPage() {
           </Link>
           <nav className="hidden items-center gap-7 text-sm text-[#6f5a53] md:flex">
             <Link href="/" className="transition hover:text-[#1f1715]">
-              首页
+              {isEn ? "Home" : "首页"}
             </Link>
             <Link href="/events" className="transition hover:text-[#1f1715]">
-              活动大厅
+              {isEn ? "Events" : "活动大厅"}
             </Link>
             <Link href="/pricing" className="transition hover:text-[#1f1715]">
-              收费说明
+              {isEn ? "Pricing" : "收费说明"}
             </Link>
             <Link href="/terms" className="font-medium text-[#ff2442]">
-              协议与隐私
+              {isEn ? "Terms" : "协议与隐私"}
             </Link>
           </nav>
-          <Link
-            href="/register"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#ff2442] px-4 text-xs font-medium text-white shadow-sm transition hover:bg-[#e11c38] md:text-sm"
-          >
-            手机号加入
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          <div className="flex items-center gap-2">
+            <LanguageSwitcher compact />
+            <Link
+              href="/register"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#ff2442] px-4 text-xs font-medium text-white shadow-sm transition hover:bg-[#e11c38] md:text-sm"
+            >
+              {isEn ? "Join" : "手机号加入"}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
       </header>
 

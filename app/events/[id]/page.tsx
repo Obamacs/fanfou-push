@@ -2,6 +2,17 @@ import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { getCachedRuntimeSettings } from "@/lib/cached-queries";
 import { getCachedAmapLocation } from "@/lib/amap";
+import {
+  getActivityDetailSection,
+  getAddressRevealHours,
+  parseActivityMeta,
+} from "@/lib/activity-types";
+import { getServerLocale } from "@/lib/i18n/server";
+import {
+  localizeCity,
+  localizeDiningTag,
+  localizeEventType,
+} from "@/lib/i18n/config";
 import { calculateEventStatus } from "@/lib/event-utils";
 import { AttendButton } from "@/components/events/AttendButton";
 import { DeleteEventButton } from "@/components/events/DeleteEventButton";
@@ -24,12 +35,14 @@ interface EventDetailPageProps {
 }
 
 export default async function EventDetailPage({ params, searchParams }: EventDetailPageProps) {
-  const [{ id }, { payment }, currentUser, runtimeSettings] = await Promise.all([
+  const [{ id }, { payment }, locale, currentUser, runtimeSettings] = await Promise.all([
     params,
     searchParams,
+    getServerLocale(),
     getCurrentUser(),
     getCachedRuntimeSettings(),
   ]);
+  const isEn = locale === "en";
   const userId = currentUser?.id ?? null;
 
   const [eventRaw, pendingOrder] = await Promise.all([
@@ -112,14 +125,21 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
   });
 
   const eventDate = new Date(event.date);
-  const formattedDate = new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Shanghai"
+  const formattedDate = new Intl.DateTimeFormat(isEn ? "en-US" : "zh-CN", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    timeZone: "Asia/Shanghai",
   }).format(eventDate);
-  const formattedTime = new Intl.DateTimeFormat("zh-CN", {
-    weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Shanghai"
+  const formattedTime = new Intl.DateTimeFormat(isEn ? "en-US" : "zh-CN", {
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Shanghai",
   }).format(eventDate);
 
-  // Timeleft Reveal System Logic
+  // Dynamic Reveal Logic (24h blind dinner vs configurable English Corner / Outdoor meeting point)
   const now = new Date();
   const hasPro = Boolean(
     currentUser &&
@@ -128,12 +148,26 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
         currentUser.subscriptionStatus === "ACTIVE")
   );
 
-  // 1. Address Reveal: 24 hours before event, strictly only for confirmed attendees / creator / admin
-  const revealTime = new Date(eventDate.getTime() - 24 * 60 * 60 * 1000);
+  const activityMeta = parseActivityMeta(event.activityMeta);
+  const revealHours = getAddressRevealHours(event.type, activityMeta);
+  const verticalDetail = getActivityDetailSection(
+    event.type,
+    event.activityMeta,
+    locale
+  );
+
+  const revealTime = new Date(eventDate.getTime() - revealHours * 60 * 60 * 1000);
   const isConfirmedAttendee = attendance?.status === "CONFIRMED";
+  const isPublicMeetingPoint = revealHours === 0;
   const isAddressRevealed =
-    Boolean(currentUser) &&
-    (isCreator || isAdmin || (isConfirmedAttendee && now >= revealTime));
+    isPublicMeetingPoint ||
+    (Boolean(currentUser) &&
+      (isCreator || isAdmin || (isConfirmedAttendee && now >= revealTime)));
+
+  const displayTitle = isEn ? event.titleEn || event.title : event.title;
+  const displayDescription = isEn
+    ? event.descriptionEn || event.description
+    : event.description;
 
   // 2. Attendee Reveal: At event start time, strictly only for confirmed attendees / creator / admin
   const isAttendeeRevealed =
@@ -176,10 +210,21 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
   const refPrice = BUDGET_REFERENCE_PRICES[refSpend] || 150;
   const basePlatformFee = Math.round(refPrice * (serviceFeeRate / 100));
 
-  const displayStatusLabel =
-    displayStatus === "UPCOMING" ? "即将开始" :
-    displayStatus === "ONGOING" ? "进行中" :
-    displayStatus === "COMPLETED" ? "已结束" : "已取消";
+  const displayStatusLabel = isEn
+    ? displayStatus === "UPCOMING"
+      ? "Upcoming"
+      : displayStatus === "ONGOING"
+        ? "Ongoing"
+        : displayStatus === "COMPLETED"
+          ? "Completed"
+          : "Cancelled"
+    : displayStatus === "UPCOMING"
+      ? "即将开始"
+      : displayStatus === "ONGOING"
+        ? "进行中"
+        : displayStatus === "COMPLETED"
+          ? "已结束"
+          : "已取消";
 
   return (
     <div className="min-h-screen bg-[#FFFAF8]">
@@ -187,7 +232,7 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
         {/* Back */}
         <Link href="/events" className="inline-flex items-center gap-1 text-[15px] text-[#B8A099] hover:text-[#2D2420] mb-6 transition-colors">
           <ChevronLeft className="w-4 h-4" />
-          返回活动列表
+          {isEn ? "Back to Events" : "返回活动列表"}
         </Link>
 
         {/* Banners */}
@@ -224,7 +269,7 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
         <div className="mb-8">
           <div className="flex flex-wrap items-center gap-2 mb-3">
             <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${colors.bg} ${colors.text}`}>
-              {colors.icon} {event.type}
+              {colors.icon} {localizeEventType(event.type, locale)}
             </span>
             <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${
               displayStatus === "UPCOMING" ? "bg-[#FFF0F3] text-[#FF2442]" :
@@ -235,8 +280,8 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
               {displayStatusLabel}
             </span>
           </div>
-          <h1 className="text-[34px] font-bold text-[#2D2420] tracking-tight leading-tight">
-            {event.title}
+          <h1 className="text-[32px] sm:text-[34px] font-bold text-[#2D2420] tracking-tight leading-tight">
+            {displayTitle}
           </h1>
         </div>
 
@@ -248,7 +293,7 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                 <Calendar className="w-4 h-4 text-[#2D2420]" />
               </div>
               <div>
-                <div className="text-xs text-[#B8A099] mb-0.5">时间</div>
+                <div className="text-xs text-[#B8A099] mb-0.5">{isEn ? "Date & Time" : "时间"}</div>
                 <div className="text-[15px] font-semibold text-[#2D2420]">{formattedDate}</div>
                 <div className="text-[13px] text-[#B8A099]">{formattedTime}</div>
               </div>
@@ -261,8 +306,10 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                 <MapPin className="w-4 h-4 text-[#2D2420]" />
               </div>
               <div>
-                <div className="text-xs text-[#B8A099] mb-0.5">地点</div>
-                <div className="text-[15px] font-semibold text-[#2D2420]">{event.city}</div>
+                <div className="text-xs text-[#B8A099] mb-0.5">{isEn ? "Location" : "地点"}</div>
+                <div className="text-[15px] font-semibold text-[#2D2420]">
+                  {localizeCity(event.city, locale)}
+                </div>
                 {event.address && (
                   <div className="text-[13px] text-[#B8A099] flex items-center gap-1">
                     {isAddressRevealed ? (
@@ -272,7 +319,9 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                     ) : (
                       <>
                         <Lock className="w-3 h-3" />
-                        地点将在活动前 24 小时向已确认报名者揭晓
+                        {isEn
+                          ? `Exact venue unlocks ${revealHours}h before start for confirmed guests`
+                          : `地点将在活动前 ${revealHours} 小时向已确认报名者揭晓`}
                       </>
                     )}
                   </div>
@@ -287,18 +336,24 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                 <Ticket className="w-4 h-4 text-[#2D2420]" />
               </div>
               <div>
-                <div className="text-xs text-[#B8A099] mb-0.5">费用说明（不含餐费）</div>
+                <div className="text-xs text-[#B8A099] mb-0.5">
+                  {isEn ? "Transparent Pricing (Excludes Meal)" : "费用说明（不含餐费）"}
+                </div>
                 {event.priceAmount === 0 ? (
                   <div className="text-[15px] font-semibold text-[#2D2420]">
-                    免押金报名 · 餐费现场 AA
+                    {isEn ? "No Deposit · On-Site AA Split" : "免押金报名 · 餐费现场 AA"}
                   </div>
                 ) : (
                   <div className="space-y-1">
                     <div className="text-[14px] font-semibold text-[#2D2420]">
-                      服务费 ￥{basePlatformFee}（有券可免）+ 押金 ￥{event.priceAmount}（赴约全退）
+                      {isEn
+                        ? `Service Fee ¥${basePlatformFee} (waivable) + ¥${event.priceAmount} Refundable Deposit`
+                        : `服务费 ￥${basePlatformFee}（有券可免）+ 押金 ￥${event.priceAmount}（赴约全退）`}
                     </div>
                     <div className="text-[12px] text-[#8f7772]">
-                      餐费不含在内，到店用餐后大家现场 AA；按时赴约后 24–48 小时内转账退还押金。
+                      {isEn
+                        ? "Meal/drinks split AA on-site. Deposit refunded within 24–48h after attending."
+                        : "餐费不含在内，到店用餐后大家现场 AA；按时赴约后 24–48 小时内转账退还押金。"}
                     </div>
                   </div>
                 )}
@@ -312,14 +367,20 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                 <Users className="w-4 h-4 text-[#2D2420]" />
               </div>
               <div>
-                <div className="text-xs text-[#B8A099] mb-0.5">名额</div>
+                <div className="text-xs text-[#B8A099] mb-0.5">{isEn ? "Capacity" : "名额"}</div>
                 <div className="text-[15px] font-semibold text-[#2D2420]">
-                  {event._count.attendances} / {event.maxAttendees} 人
+                  {event._count.attendances} / {event.maxAttendees} {isEn ? "guests" : "人"}
                 </div>
-                {isFull && <div className="text-[13px] text-orange-500">已满员</div>}
+                {isFull && (
+                  <div className="text-[13px] text-orange-500">
+                    {isEn ? "Full (Waitlist open)" : "已满员"}
+                  </div>
+                )}
                 {!isFull && event._count.attendances < event.maxAttendees && (
                   <div className="text-[13px] text-[#B8A099]">
-                    剩余 {event.maxAttendees - event._count.attendances} 个名额
+                    {isEn
+                      ? `${event.maxAttendees - event._count.attendances} spots remaining`
+                      : `剩余 ${event.maxAttendees - event._count.attendances} 个名额`}
                   </div>
                 )}
               </div>
@@ -328,20 +389,51 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
         </div>
 
         {/* Description */}
-        {event.description && (
+        {displayDescription && (
           <div className="mb-8">
-            <h2 className="text-[19px] font-semibold text-[#2D2420] mb-3">关于活动</h2>
-            <p className="text-[15px] text-[#B8A099] leading-relaxed whitespace-pre-wrap">
-              {event.description}
+            <h2 className="text-[19px] font-semibold text-[#2D2420] mb-3">
+              {isEn ? "About This Gathering" : "关于活动"}
+            </h2>
+            <p className="text-[15px] text-[#755f58] leading-relaxed whitespace-pre-wrap">
+              {displayDescription}
             </p>
           </div>
         )}
 
-        {/* Localized Dining Expectations (Changsha & Timeleft style) */}
+        {/* Structured Vertical Details (English Corner / Outdoor Camping / City Running) */}
+        {verticalDetail && (
+          <div className="mb-8 space-y-4 rounded-3xl border border-[#e7d8d0] bg-white p-6 shadow-xs">
+            <h2 className="text-[17px] font-bold text-[#1f1715]">
+              {verticalDetail.heading}
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {verticalDetail.items.map((item) => (
+                <div key={item.label} className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#F0E4E0]/60 bg-[#fbf7f4] text-lg">
+                    {item.icon}
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-[#9b847c]">{item.label}</div>
+                    <div className="text-[13.5px] font-semibold text-[#2D2420]">
+                      {item.value}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {verticalDetail.waiverNotice && (
+              <div className="rounded-xl border border-amber-200/80 bg-amber-50/80 px-4 py-3 text-xs leading-6 text-amber-900">
+                ⚠️ {verticalDetail.waiverNotice}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Localized Dining Expectations */}
         {(event.estimatedSpend || event.estimatedSpicy || event.estimatedCuisine || event.alcoholPolicy) && (
           <div className="bg-[#FFF5F3]/50 border border-[#F0E4E0]/60 rounded-3xl p-6 mb-8 space-y-4 shadow-[0_1px_3px_rgba(240,228,224,0.2)]">
             <h2 className="text-[17px] font-bold text-[#FF2442] flex items-center gap-1.5 mb-2">
-              🍴 长沙聚餐特色与消费参考
+              {isEn ? "🍴 Dining Style & Budget Reference" : "🍴 聚餐特色与消费参考"}
             </h2>
             <div className="grid grid-cols-2 gap-5">
               {event.estimatedCuisine && (
@@ -350,8 +442,10 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                     🍽️
                   </div>
                   <div>
-                    <div className="text-[11px] text-[#B8A099]">推荐菜系</div>
-                    <div className="text-[13.5px] font-bold text-[#2D2420]">{event.estimatedCuisine}</div>
+                    <div className="text-[11px] text-[#B8A099]">{isEn ? "Cuisine" : "推荐菜系"}</div>
+                    <div className="text-[13.5px] font-bold text-[#2D2420]">
+                      {localizeDiningTag(event.estimatedCuisine, locale)}
+                    </div>
                   </div>
                 </div>
               )}
@@ -362,8 +456,10 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                     🌶️
                   </div>
                   <div>
-                    <div className="text-[11px] text-[#B8A099]">长沙辣度参考</div>
-                    <div className="text-[13.5px] font-bold text-[#2D2420]">{event.estimatedSpicy}</div>
+                    <div className="text-[11px] text-[#B8A099]">{isEn ? "Spice Level" : "辣度参考"}</div>
+                    <div className="text-[13.5px] font-bold text-[#2D2420]">
+                      {localizeDiningTag(event.estimatedSpicy, locale)}
+                    </div>
                   </div>
                 </div>
               )}
@@ -374,8 +470,10 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                     💰
                   </div>
                   <div>
-                    <div className="text-[11px] text-[#B8A099]">餐费人均估算</div>
-                    <div className="text-[13.5px] font-bold text-[#2D2420]">{event.estimatedSpend}</div>
+                    <div className="text-[11px] text-[#B8A099]">{isEn ? "Est. Meal Budget (AA)" : "餐费人均估算"}</div>
+                    <div className="text-[13.5px] font-bold text-[#2D2420]">
+                      {localizeDiningTag(event.estimatedSpend, locale)}
+                    </div>
                   </div>
                 </div>
               )}
@@ -386,8 +484,10 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
                     🍺
                   </div>
                   <div>
-                    <div className="text-[11px] text-[#B8A099]">饮酒社交规则</div>
-                    <div className="text-[13.5px] font-bold text-[#2D2420]">{event.alcoholPolicy}</div>
+                    <div className="text-[11px] text-[#B8A099]">{isEn ? "Alcohol Policy" : "饮酒社交规则"}</div>
+                    <div className="text-[13.5px] font-bold text-[#2D2420]">
+                      {localizeDiningTag(event.alcoholPolicy, locale)}
+                    </div>
                   </div>
                 </div>
               )}
@@ -575,21 +675,25 @@ export default async function EventDetailPage({ params, searchParams }: EventDet
             <div className="flex w-full flex-col gap-3 rounded-2xl border border-[#f0dfd7] bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-sm font-semibold text-[#2D2420]">
-                  想加入这一桌？登录后即可锁定席位
+                  {isEn
+                    ? "Ready to join? Log in to reserve your spot"
+                    : "想加入这一桌？登录后即可锁定席位"}
                 </p>
                 <p className="mt-1 text-xs text-[#8f7772]">
-                  支持 11 位手机号 10 秒短信注册，新用户可领抵扣券免报名服务费（餐费现场 AA）。
+                  {isEn
+                    ? "Sign up in 10 seconds with phone SMS or email. Welcome coupons waive the service fee (on-site AA split)."
+                    : "支持 11 位手机号 10 秒短信注册，新用户可领抵扣券免报名服务费（餐费现场 AA）。"}
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap gap-2.5">
                 <Link href={`/login?next=/events/${event.id}`}>
                   <Button className="rounded-full bg-[#FF2442] px-6 text-white hover:bg-[#e11c38]">
-                    登录并报名
+                    {isEn ? "Log in & Reserve" : "登录并报名"}
                   </Button>
                 </Link>
                 <Link href="/register">
                   <Button variant="outline" className="rounded-full border-[#e7d8d0] bg-[#fbf7f4] px-5 text-[#2D2420] hover:bg-[#f2e7e1]">
-                    手机号注册
+                    {isEn ? "Sign Up" : "手机号注册"}
                   </Button>
                 </Link>
               </div>
