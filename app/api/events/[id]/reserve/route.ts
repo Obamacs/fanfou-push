@@ -74,8 +74,8 @@ export async function POST(
     if (phone && !/^1[3-9]\d{9}$/.test(phone)) {
       return NextResponse.json({ error: "请输入有效的 11 位中国大陆手机号" }, { status: 400 });
     }
-    if (refundAccount && refundAccount.length > 100) {
-      return NextResponse.json({ error: "退款账号长度不能超过100字" }, { status: 400 });
+    if (refundAccount && refundAccount.length > 500) {
+      return NextResponse.json({ error: "退款账号或收款码链接长度不能超过500字" }, { status: 400 });
     }
     if (refundRealName && refundRealName.length > 50) {
       return NextResponse.json({ error: "真实姓名长度不能超过50字" }, { status: 400 });
@@ -141,9 +141,6 @@ export async function POST(
     }
 
     const currentPhone = phone || user?.phone || null;
-    const currentRefundMethod = refundMethod || user?.refundMethod;
-    const currentRefundAccount = refundAccount || user?.refundAccount;
-    const currentRefundRealName = refundRealName || user?.refundRealName;
 
     const isPro =
       user?.role === "ADMIN" ||
@@ -164,19 +161,12 @@ export async function POST(
       }
     }
 
-    if (event.priceAmount > 0) {
-      if (!currentRefundMethod || !currentRefundAccount || !currentRefundRealName) {
-        return NextResponse.json(
-          { error: "为保障您的履约保证金可退回，请提供完整的退款微信/支付宝账户及实名姓名。" },
-          { status: 400 }
-        );
-      }
-      if (currentRefundMethod !== "WECHAT" && currentRefundMethod !== "ALIPAY") {
-        return NextResponse.json(
-          { error: "无效的退款渠道，仅支持微信（WECHAT）或支付宝（ALIPAY）。" },
-          { status: 400 }
-        );
-      }
+    // 退款渠道/退款码/实名均为可选（不阻塞报名）；仅在用户主动传入退款渠道时校验格式
+    if (refundMethod && refundMethod !== "WECHAT" && refundMethod !== "ALIPAY") {
+      return NextResponse.json(
+        { error: "无效的退款渠道，仅支持微信（WECHAT）或支付宝（ALIPAY）。" },
+        { status: 400 }
+      );
     }
 
     const orderCode = await generateUniqueOrderCode();

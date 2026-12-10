@@ -14,6 +14,8 @@ import {
   AlertTriangle,
   BellRing,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   QrCode,
@@ -22,6 +24,7 @@ import {
   Sparkles,
   Smartphone,
 } from "lucide-react";
+import { ImageUpload } from "@/components/ui/ImageUpload";
 import { useToast } from "@/components/ui/toast";
 import { useRouter } from "next/navigation";
 import {
@@ -209,9 +212,11 @@ export function AttendButton({
   );
   const [refundAccount, setRefundAccount] = useState(initialUserBilling?.refundAccount ?? "");
   const [refundRealName, setRefundRealName] = useState(initialUserBilling?.refundRealName ?? "");
+  const [refundInputMode, setRefundInputMode] = useState<"account" | "qr">("account");
+  const [showOptionalRefundForm, setShowOptionalRefundForm] = useState(false);
   const [isRefundInfoMissing, setIsRefundInfoMissing] = useState(
     initialUserBilling
-      ? !initialUserBilling.refundMethod || !initialUserBilling.refundAccount || !initialUserBilling.refundRealName
+      ? !initialUserBilling.refundAccount
       : false
   );
 
@@ -266,7 +271,7 @@ export function AttendButton({
           if (userRefundAccount) setRefundAccount(userRefundAccount);
           if (userRefundRealName) setRefundRealName(userRefundRealName);
 
-          setIsRefundInfoMissing(!userRefundMethod || !userRefundAccount || !userRefundRealName);
+          setIsRefundInfoMissing(!userRefundAccount);
         }
       })
       .catch((err) => {
@@ -346,17 +351,13 @@ export function AttendButton({
       }
     }
 
-    // 如果有押金且退款信息不完整，做前端强校验
-    if (priceAmount > 0 && isRefundInfoMissing) {
-      if (!refundAccount.trim()) {
-        toast.error("请输入退款微信号或支付宝账号，以便我们在活动正常履约后为您退还保证金。");
-        return;
-      }
-      if (!refundRealName.trim()) {
-        toast.error("请输入退款账号对应的真实姓名，以保证资金安全。");
-        return;
-      }
-    }
+    // 退款信息/退款码改为完全可选：仅在用户主动填写时随单保存，不再阻塞报名
+    const trimmedRefundAccount = refundAccount.trim();
+    const trimmedRefundRealName = refundRealName.trim();
+    const hasOptionalRefundInput =
+      priceAmount > 0 &&
+      isRefundInfoMissing &&
+      (trimmedRefundAccount.length > 0 || trimmedRefundRealName.length > 0);
 
     setLoading(true);
     try {
@@ -376,9 +377,9 @@ export function AttendButton({
         body: JSON.stringify({
           couponCode: finalCouponCode,
           phone: requiresPaymentFlow && isPhoneMissing ? cleanPhone : undefined,
-          refundMethod: priceAmount > 0 && isRefundInfoMissing ? refundMethod : undefined,
-          refundAccount: priceAmount > 0 && isRefundInfoMissing ? refundAccount.trim() : undefined,
-          refundRealName: priceAmount > 0 && isRefundInfoMissing ? refundRealName.trim() : undefined,
+          refundMethod: hasOptionalRefundInput ? refundMethod : undefined,
+          refundAccount: hasOptionalRefundInput && trimmedRefundAccount ? trimmedRefundAccount : undefined,
+          refundRealName: hasOptionalRefundInput && trimmedRefundRealName ? trimmedRefundRealName : undefined,
         }),
       });
 
@@ -399,7 +400,7 @@ export function AttendButton({
         if (requiresPaymentFlow && isPhoneMissing) {
           setIsPhoneMissing(false);
         }
-        if (priceAmount > 0 && isRefundInfoMissing) {
+        if (hasOptionalRefundInput && trimmedRefundAccount) {
           setIsRefundInfoMissing(false);
         }
 
@@ -740,72 +741,138 @@ export function AttendButton({
               </div>
             )}
 
-            {/* 退款信息补充表单（仅在有押金且缺失退款信息时展示） */}
+            {/* 退款信息/退款码（完全选填，默认折叠，绝不卡住报名流程） */}
             {priceAmount > 0 && isRefundInfoMissing && (
-              <div className="bg-[#FFF8F6] p-4 rounded-3xl border border-[#FF2442]/10 space-y-3.5 shadow-2xs">
-                <div className="space-y-1">
-                  <div className="text-xs font-bold text-[#2D2420] flex items-center gap-1.5">
-                    <ClipboardList className="w-4 h-4 text-[#FF2442]" />
-                    填写退款信息 (用于就餐结束后退还保证金)
-                  </div>
-                  <div className="text-[10px] text-[#B8A099] leading-relaxed">
-                    正常参加活动并履约后，出席押金 ￥{priceAmount} 将通过以下账户为您全额原路退还。
-                  </div>
-                </div>
-
-                {/* 微信/支付宝选择标签卡 */}
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setRefundMethod("WECHAT")}
-                    className={`flex-1 py-1.5 text-[11px] font-semibold rounded-xl border transition-all ${
-                      refundMethod === "WECHAT"
-                        ? "bg-[#07C160]/10 border-[#07C160] text-[#07C160]"
-                        : "bg-white border-[#F0E4E0] text-[#8f7772] hover:bg-[#FFFAF8]"
-                    }`}
-                  >
-                    微信退款
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRefundMethod("ALIPAY")}
-                    className={`flex-1 py-1.5 text-[11px] font-semibold rounded-xl border transition-all ${
-                      refundMethod === "ALIPAY"
-                        ? "bg-[#1677FF]/10 border-[#1677FF] text-[#1677FF]"
-                        : "bg-white border-[#F0E4E0] text-[#8f7772] hover:bg-[#FFFAF8]"
-                    }`}
-                  >
-                    支付宝退款
-                  </button>
-                </div>
-
-                <div className="space-y-2">
+              <div className="bg-[#FFF8F6] p-4 rounded-3xl border border-[#F0E4E0] space-y-3 shadow-2xs">
+                <div className="flex items-start justify-between gap-2">
                   <div className="space-y-1">
-                    <label className="text-[10px] font-semibold text-[#8f7772]">
-                      退款账号 (微信号 / 支付宝手机号或邮箱)
-                    </label>
-                    <input
-                      type="text"
-                      value={refundAccount}
-                      placeholder={refundMethod === "WECHAT" ? "请输入您的微信号（非微信昵称）" : "请输入您的支付宝账号"}
-                      onChange={(e) => setRefundAccount(e.target.value)}
-                      className="w-full bg-white border border-[#F0E4E0] rounded-xl text-xs p-2.5 text-[#2D2420] placeholder:text-[#B8A099]/70 focus:ring-[#FF2442] focus:border-[#FF2442] outline-hidden"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-semibold text-[#8f7772]">
-                      真实姓名 (必须与退款账户实名认证一致)
-                    </label>
-                    <input
-                      type="text"
-                      value={refundRealName}
-                      placeholder="请输入真实姓名，防止打款失败"
-                      onChange={(e) => setRefundRealName(e.target.value)}
-                      className="w-full bg-white border border-[#F0E4E0] rounded-xl text-xs p-2.5 text-[#2D2420] placeholder:text-[#B8A099]/70 focus:ring-[#FF2442] focus:border-[#FF2442] outline-hidden"
-                    />
+                    <div className="text-xs font-bold text-[#2D2420] flex items-center gap-1.5 flex-wrap">
+                      <ClipboardList className="w-4 h-4 text-[#8f7772]" />
+                      押金退款码 / 退款账号
+                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white border border-[#E8D8D2] text-[#8f7772]">
+                        选填 · 可跳过
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-[#8f7772] leading-relaxed">
+                      无需现在填写或上传退款码！正常赴约后默认按原支付方式退还 ￥{priceAmount} 押金，您也可随时在「个人中心」补填。
+                    </div>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowOptionalRefundForm((prev) => !prev)}
+                  className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white border border-[#EADCD7] text-[11px] font-medium text-[#5c4a45] hover:border-[#FF2442]/40 hover:text-[#2D2420] transition-colors"
+                >
+                  {showOptionalRefundForm ? (
+                    <>
+                      暂不填写，收起退款信息 <ChevronUp className="w-3.5 h-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      顺便提前填写账号或上传退款码（可选） <ChevronDown className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+
+                {showOptionalRefundForm && (
+                  <div className="space-y-3 pt-1 border-t border-[#F0E4E0]">
+                    {/* 微信/支付宝选择标签卡 */}
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRefundMethod("WECHAT")}
+                        className={`flex-1 py-1.5 text-[11px] font-semibold rounded-xl border transition-all ${
+                          refundMethod === "WECHAT"
+                            ? "bg-[#07C160]/10 border-[#07C160] text-[#07C160]"
+                            : "bg-white border-[#F0E4E0] text-[#8f7772] hover:bg-[#FFFAF8]"
+                        }`}
+                      >
+                        微信退款
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRefundMethod("ALIPAY")}
+                        className={`flex-1 py-1.5 text-[11px] font-semibold rounded-xl border transition-all ${
+                          refundMethod === "ALIPAY"
+                            ? "bg-[#1677FF]/10 border-[#1677FF] text-[#1677FF]"
+                            : "bg-white border-[#F0E4E0] text-[#8f7772] hover:bg-[#FFFAF8]"
+                        }`}
+                      >
+                        支付宝退款
+                      </button>
+                    </div>
+
+                    {/* 方式切换：填账号 或 上传退款码（均选填） */}
+                    <div className="flex gap-1.5 rounded-xl bg-white p-1 border border-[#F0E4E0]">
+                      <button
+                        type="button"
+                        onClick={() => setRefundInputMode("account")}
+                        className={`flex-1 py-1 text-[11px] font-medium rounded-lg transition-colors ${
+                          refundInputMode === "account"
+                            ? "bg-[#FFF0F3] text-[#FF2442] font-semibold"
+                            : "text-[#8f7772] hover:text-[#2D2420]"
+                        }`}
+                      >
+                        填微信号 / 支付宝账号
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRefundInputMode("qr")}
+                        className={`flex-1 py-1 text-[11px] font-medium rounded-lg transition-colors ${
+                          refundInputMode === "qr"
+                            ? "bg-[#FFF0F3] text-[#FF2442] font-semibold"
+                            : "text-[#8f7772] hover:text-[#2D2420]"
+                        }`}
+                      >
+                        上传退款码图片（选填）
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {refundInputMode === "account" ? (
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-semibold text-[#8f7772]">
+                            退款账号（选填）
+                          </label>
+                          <input
+                            type="text"
+                            value={refundAccount.startsWith("http") ? "" : refundAccount}
+                            placeholder={refundMethod === "WECHAT" ? "选填：您的微信号（非昵称）" : "选填：您的支付宝手机号或邮箱"}
+                            onChange={(e) => setRefundAccount(e.target.value)}
+                            className="w-full bg-white border border-[#F0E4E0] rounded-xl text-xs p-2.5 text-[#2D2420] placeholder:text-[#B8A099]/70 focus:ring-[#FF2442] focus:border-[#FF2442] outline-hidden"
+                          />
+                        </div>
+                      ) : (
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-semibold text-[#8f7772]">
+                            上传收款/退款二维码（选填，不上传也能正常报名）
+                          </label>
+                          <ImageUpload
+                            value={refundAccount.startsWith("http") ? refundAccount : ""}
+                            onChange={(url) => setRefundAccount(url)}
+                            label="点击上传微信或支付宝收款码（可选）"
+                            type="avatar"
+                            aspect="square"
+                          />
+                        </div>
+                      )}
+
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-semibold text-[#8f7772]">
+                          真实姓名（选填）
+                        </label>
+                        <input
+                          type="text"
+                          value={refundRealName}
+                          placeholder="选填：方便核对退款实名，不填也可直接报名"
+                          onChange={(e) => setRefundRealName(e.target.value)}
+                          className="w-full bg-white border border-[#F0E4E0] rounded-xl text-xs p-2.5 text-[#2D2420] placeholder:text-[#B8A099]/70 focus:ring-[#FF2442] focus:border-[#FF2442] outline-hidden"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

@@ -97,18 +97,18 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    if (refundMethod !== undefined && refundMethod !== null) {
+    if (refundMethod !== undefined && refundMethod !== null && refundMethod !== "") {
       if (refundMethod !== "WECHAT" && refundMethod !== "ALIPAY") {
         return NextResponse.json({ error: "退款方式无效（仅支持 WECHAT 或 ALIPAY）" }, { status: 400 });
       }
     }
-    if (refundAccount !== undefined && refundAccount !== null) {
-      if (typeof refundAccount !== "string" || refundAccount.trim().length === 0 || refundAccount.length > 100) {
-        return NextResponse.json({ error: "退款账号格式不合法" }, { status: 400 });
+    if (refundAccount !== undefined && refundAccount !== null && refundAccount !== "") {
+      if (typeof refundAccount !== "string" || refundAccount.length > 500) {
+        return NextResponse.json({ error: "退款账号或收款码链接格式不合法" }, { status: 400 });
       }
     }
-    if (refundRealName !== undefined && refundRealName !== null) {
-      if (typeof refundRealName !== "string" || refundRealName.trim().length === 0 || refundRealName.length > 50) {
+    if (refundRealName !== undefined && refundRealName !== null && refundRealName !== "") {
+      if (typeof refundRealName !== "string" || refundRealName.length > 50) {
         return NextResponse.json({ error: "退款实名格式不合法" }, { status: 400 });
       }
     }
@@ -122,9 +122,9 @@ export async function PATCH(req: NextRequest) {
         ...(gender !== undefined && { gender: gender || null }),
         ...(city !== undefined && { city: city ? city.trim() : null }),
         ...(avatarUrl !== undefined && { avatarUrl: avatarUrl || null }),
-        ...(refundMethod !== undefined && { refundMethod }),
-        ...(refundAccount !== undefined && { refundAccount: refundAccount ? refundAccount.trim() : null }),
-        ...(refundRealName !== undefined && { refundRealName: refundRealName ? refundRealName.trim() : null }),
+        ...(refundMethod !== undefined && { refundMethod: refundMethod || null }),
+        ...(refundAccount !== undefined && { refundAccount: refundAccount?.trim() ? refundAccount.trim() : null }),
+        ...(refundRealName !== undefined && { refundRealName: refundRealName?.trim() ? refundRealName.trim() : null }),
       },
       select: PROFILE_SELECT,
     });

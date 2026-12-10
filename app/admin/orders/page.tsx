@@ -655,9 +655,11 @@ export default function AdminOrdersPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="text-center py-4 bg-red-950/20 border border-red-900/30 rounded-xl">
-                    <p className="text-sm text-red-400 font-semibold">⚠️ 该用户尚未绑定任何退款账户</p>
-                    <p className="text-[11px] text-[#6B5A55] mt-1">请先联系用户前往“个人中心-我的资料”绑定退款支付宝/微信账户。</p>
+                  <div className="text-center py-4 bg-amber-950/20 border border-amber-500/25 rounded-xl px-3">
+                    <p className="text-sm text-amber-300 font-semibold">该用户报名时跳过了退款码/账号（选填）</p>
+                    <p className="text-[11px] text-[#B8A099] mt-1 leading-relaxed">
+                      可直接通过微信/支付宝原收款账单退回押金，或联系用户转账后，点击下方按钮核销为“已退款”。
+                    </p>
                   </div>
                 )}
               </div>
@@ -665,7 +667,7 @@ export default function AdminOrdersPage() {
 
             <div className="flex flex-col gap-2">
               <Button
-                disabled={actionLoadingId === selectedRefundOrder.id || !selectedRefundOrder.user.refundAccount}
+                disabled={actionLoadingId === selectedRefundOrder.id}
                 onClick={() => handleProcessRefund(selectedRefundOrder.id, "refund")}
                 className="w-full rounded-full bg-green-600 hover:bg-green-700 text-white py-2.5 font-bold"
               >
